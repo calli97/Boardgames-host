@@ -96,7 +96,12 @@ func New(o Options) (*Manager, error) {
 		Logger:           zap.NewNop(),
 	})
 	cfg = certmagic.New(m.cache, certmagic.Config{
-		Storage: &certmagic.FileStorage{Path: filepath.Join(o.DataDir, "certs")},
+		// Detrás de NAT la conexión llega a la IP local (192.168...), no a
+		// la pública, y los clientes no mandan SNI para una IP: sin esto,
+		// certmagic busca un certificado para la IP local y no lo encuentra.
+		DefaultServerName:  o.Names[0],
+		FallbackServerName: o.Names[0],
+		Storage:            &certmagic.FileStorage{Path: filepath.Join(o.DataDir, "certs")},
 		Logger:  zap.NewNop(),
 		OnEvent: m.onEvent,
 	})

@@ -130,3 +130,54 @@ func TestURL(t *testing.T) {
 		}
 	}
 }
+
+// Detrás de NAT: el certificado es para la IP "pública" (127.0.0.2), pero
+// las conexiones llegan al listener por otra IP local (127.0.0.1) a través
+// de un reenvío de puerto, y el cliente no manda SNI.
+func TestBehindNAT(t *testing.T) {
+	tlsLn, tlsPort := listen(t) // el host, en 127.0.0.1
+	pub, err := net.Listen("tcp", "127.0.0.2:0")
+	if err != nil {
+		t.Skip("no hay 127.0.0.2:", err)
+	}
+	defer pub.Close()
+	pubPort := pub.Addr().(*net.TCPAddr).Port
+	go func() { // el "router": 127.0.0.2:pubPort → 127.0.0.1:tlsPort
+		for {
+			c, err := pub.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				d, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", tlsPort))
+				if err != nil {
+					return
+				}
+				defer d.Close()
+				go io.Copy(d, c)
+				io.Copy(c, d)
+			}()
+		}
+	}()
+	ca := pebble.Start(t, 1, pubPort)
+	m, err := New(Options{Names: []string{"127.0.0.2"}, CA: ca.Directory, DataDir: t.TempDir(),
+		HTTPSPort: tlsPort, ListenHost: "127.0.0.1", TrustedRoots: ca.ACMERoots, Logger: quiet()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ok") })}
+	go srv.Serve(tls.NewListener(tlsLn, m.TLSConfig()))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	waitState(t, m, "ok")
+	for _, addr := range []string{fmt.Sprintf("127.0.0.2:%d", pubPort), fmt.Sprintf("127.0.0.1:%d", tlsPort)} {
+		c, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: ca.IssuerRoots, ServerName: "127.0.0.2"})
+		if err != nil {
+			t.Fatalf("%s: %v", addr, err)
+		}
+		c.Close()
+	}
+}
