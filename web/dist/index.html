@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BoardGames Host</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #222; }
+    code { background: #f2f2f2; padding: .1rem .3rem; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>BoardGames Host</h1>
+  <p>El servidor está corriendo. Este es un front de muestra; el lobby en React va a reemplazarlo.</p>
+  <p>Estado: <code id="health">consultando…</code></p>
+  <script>
+    fetch("/api/health").then(r => r.json()).then(j => {
+      document.getElementById("health").textContent = j.status + " · " + j.version;
+    }).catch(() => { document.getElementById("health").textContent = "sin respuesta"; });
+  </script>
+</body>
+</html>

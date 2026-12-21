@@ -1,0 +1,114 @@
+// Package server arma el servidor HTTP del host: front embebido, API y
+// (más adelante) WebSocket, todo en un mismo puerto (D-06).
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/calli97/Boardgames-host/internal/version"
+)
+
+// Config es la configuración mínima del servidor.
+type Config struct {
+	Addr   string // p. ej. ":8080"
+	Static fs.FS  // front embebido
+	Logger *slog.Logger
+}
+
+// New devuelve el handler raíz del host.
+func New(cfg Config) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(requestLogger(cfg.Logger))
+	r.Use(middleware.Recoverer)
+
+	r.Route("/api", func(r chi.Router) {
+		r.Use(middleware.SetHeader("Cache-Control", "no-store"))
+		r.Get("/health", handleHealth)
+		r.Get("/version", handleVersion)
+		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		})
+	})
+
+	// Próximos pasos: /ws (lobby y partida), /games/<id>/... (front de cada
+	// juego, servido con CSP estricta para el iframe sandbox).
+
+	r.Handle("/*", http.FileServerFS(cfg.Static))
+	return r
+}
+
+// Run levanta el servidor y lo apaga ordenadamente cuando ctx se cancela.
+func Run(ctx context.Context, cfg Config) error {
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		return err
+	}
+	return Serve(ctx, ln, cfg)
+}
+
+// Serve es como Run pero con un listener ya abierto (útil en tests).
+func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
+	srv := &http.Server{
+		Handler:           New(cfg),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return err
+		}
+		if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	}
+}
+
+func handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version.Version})
+}
+
+func handleVersion(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"version": version.Version, "hostApi": version.HostAPI})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func requestLogger(l *slog.Logger) func(http.Handler) http.Handler {
+	if l == nil {
+		l = slog.Default()
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			start := time.Now()
+			next.ServeHTTP(ww, r)
+			l.Debug("http", "method", r.Method, "path", r.URL.Path, "status", ww.Status(),
+				"dur", time.Since(start), "id", middleware.GetReqID(r.Context()))
+		})
+	}
+}
