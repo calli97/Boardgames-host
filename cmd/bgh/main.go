@@ -44,6 +44,8 @@ Uso:
                                         diagnostica IPv4 pública / CGNAT / IPv6 y el puerto
   bgh probe     [--listen :7070] [--token X]
                                         corre el servicio de prueba de puerto (en una VPS)
+  bgh validate  <carpeta o .zip>        revisa un juego como al instalarlo y carga su
+                                        logic.js en goja (para autores de juegos)
   bgh version                           muestra la versión
 
 Opciones comunes de init, start y admin:
@@ -81,6 +83,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return cmdNetcheck(ctx, args[1:], stdout, stderr)
 	case "probe":
 		return cmdProbe(ctx, args[1:], stderr)
+	case "validate":
+		return cmdValidate(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "bgh %s (hostApi %s)\n", version.Version, version.HostAPI)
 		return nil

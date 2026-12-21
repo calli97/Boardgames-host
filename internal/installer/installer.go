@@ -152,6 +152,9 @@ type asset struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
 	URL  string `json:"browser_download_url"`
+	// APIURL es la URL del asset en la API; con token es la que sirve para
+	// repos privados (Accept: application/octet-stream).
+	APIURL string `json:"url"`
 }
 
 func (in *Installer) apiGet(ctx context.Context, path string, v any) error {
@@ -261,7 +264,7 @@ func (in *Installer) Install(ctx context.Context, repoInput, tag string, progres
 	return nil, lastErr
 }
 
-var errNoManifest = errors.New("el zip no tiene boardgame.json en la raíz")
+var errNoManifest = errors.New("falta boardgame.json en la raíz del juego")
 
 func (in *Installer) installAsset(ctx context.Context, owner, repo, tag string, a asset, progress func(float64)) (*game.Package, error) {
 	zipMax, _, _ := in.limits()
@@ -327,11 +330,20 @@ func (in *Installer) installAsset(ctx context.Context, owner, repo, tag string, 
 
 func (in *Installer) download(ctx context.Context, a asset, w io.Writer, progress func(float64)) (string, error) {
 	zipMax, _, _ := in.limits()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL, nil)
+	src := a.URL
+	if in.Token != "" && a.APIURL != "" {
+		src = a.APIURL
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("User-Agent", "boardgames-host")
+	if src == a.APIURL {
+		// Go no reenvía Authorization si GitHub redirige a otro dominio (S3).
+		req.Header.Set("Accept", "application/octet-stream")
+		req.Header.Set("Authorization", "Bearer "+in.Token)
+	}
 	res, err := in.client().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("descarga: %w", err)
@@ -542,4 +554,35 @@ func (in *Installer) Dir(ctx context.Context, owner, repo, version string) (stri
 	var row db.Game
 	err := in.DB.WithContext(ctx).Where("owner = ? AND repo = ? AND version = ?", strings.ToLower(owner), strings.ToLower(repo), version).First(&row).Error
 	return row.Path, err
+}
+
+// LoadDir valida un juego ya descomprimido (boardgame.json, logic y client)
+// y lo devuelve como paquete. Lo usa `bgh validate`.
+func LoadDir(dir, hostAPI string) (*game.Package, error) {
+	in := &Installer{HostAPI: hostAPI}
+	m, err := in.validate(dir)
+	if err != nil {
+		return nil, err
+	}
+	logic, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(m.Logic)))
+	if err != nil {
+		return nil, err
+	}
+	return &game.Package{Manifest: *m, Logic: logic, Dir: dir}, nil
+}
+
+// ExtractZip descomprime un zip de juego en dir con los mismos controles que
+// una instalación.
+func ExtractZip(path, dir string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	in := &Installer{}
+	zipMax, _, _ := in.limits()
+	if st, err := f.Stat(); err == nil && st.Size() > zipMax {
+		return fmt.Errorf("el zip pasa el máximo de %d MB", zipMax>>20)
+	}
+	return in.extract(f, dir)
 }

@@ -167,7 +167,9 @@ El admin elige un juego con `admin.chooseGame` poniendo `usuario/repo` o la URL
 de GitHub (también `.../releases/tag/v1.2.0`). El host:
 
 1. Pide el release a la API de GitHub (`latest` o el tag), sin login. Con la
-   variable `GITHUB_TOKEN` usa ese token y el límite de pedidos sube.
+   variable `GITHUB_TOKEN` usa ese token: sube el límite de pedidos y permite
+   instalar desde repos privados (alcanza un token fine-grained de solo
+   lectura con "Contents: read").
 2. Si esa versión ya está instalada, la usa sin bajar nada.
 3. Baja un `.zip` del release (prueba primero los que se llaman `*boardgame*`
    o como el repo) con tope de 50 MB, y guarda su SHA-256.
@@ -189,6 +191,10 @@ El front de cada juego se sirve en `/games/USUARIO/REPO/VERSION/...` con:
   solo de esa carpeta (se nombra el origen del host, porque `'self'` no anda
   desde un origen opaco), `connect-src 'none'` y `frame-ancestors 'self'`.
 - `X-Content-Type-Options: nosniff`, sin listados de carpetas.
+
+Para autores de juegos: `bgh validate dist/` (o el `.zip` del release) hace
+los mismos controles que la instalación y además carga `logic.js` en goja y
+corre `setup`, `view` y `status` para cada cantidad de jugadores.
 
 API de admin: `GET /api/admin/games` (instalados, con `inUse`) y
 `DELETE /api/admin/games/{id}` (409 si una partida o la sala usa esa versión).

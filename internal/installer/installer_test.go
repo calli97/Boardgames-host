@@ -98,7 +98,7 @@ func newFake(t *testing.T) *fakeGitHub {
 			"tag_name": tag,
 			"assets": []map[string]any{
 				{"name": "source.tar.gz", "size": 10, "browser_download_url": f.srv.URL + "/nope"},
-				{"name": f.assetName, "size": size, "browser_download_url": f.srv.URL + "/dl/" + tag},
+				{"name": f.assetName, "size": size, "browser_download_url": f.srv.URL + "/dl/" + tag, "url": f.srv.URL + "/api-asset/" + tag},
 			},
 		})
 	}
@@ -113,6 +113,14 @@ func newFake(t *testing.T) *fakeGitHub {
 		rel(w, r.PathValue("tag"))
 	})
 	mux.HandleFunc("GET /dl/{tag}", func(w http.ResponseWriter, r *http.Request) {
+		f.downloads.Add(1)
+		_, _ = w.Write(f.releases[r.PathValue("tag")])
+	})
+	mux.HandleFunc("GET /api-asset/{tag}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secreto" || r.Header.Get("Accept") != "application/octet-stream" {
+			http.Error(w, "no", http.StatusNotFound)
+			return
+		}
 		f.downloads.Add(1)
 		_, _ = w.Write(f.releases[r.PathValue("tag")])
 	})
@@ -342,4 +350,14 @@ func randomText(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func TestPrivateRepoWithToken(t *testing.T) {
+	f := newFake(t)
+	f.releases["v1.0.0"] = goodZip(t, "1.0.0")
+	in := newInstaller(t, f)
+	in.Token = "secreto"
+	if _, err := in.Install(context.Background(), "ana/contador", "v1.0.0", nil); err != nil {
+		t.Fatal(err)
+	}
 }
