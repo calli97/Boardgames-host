@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { Card, Modal, swatch } from "../components";
+import { useEffect, useRef, useState } from "react";
+import { api, type InstalledGame } from "../api";
+import { Card, ErrorText, Modal, swatch } from "../components";
+import { gameKey, groupGames, playersText } from "../games";
 import type { GameInfo, GameOption, OptionValues } from "../protocol";
 import type { RoomApi } from "../useRoom";
 
@@ -174,6 +176,12 @@ export function GameSetup({ r }: { r: RoomApi }) {
           )}
         </div>
       )}
+      {admin && room.phase === "configuring" && (
+        <details>
+          <summary>Cambiar de juego</summary>
+          <ChooseGame r={r} />
+        </details>
+      )}
       {admin && room.phase !== "lobby" && (
         <div className="row wrap">
           {room.phase === "configuring" && (
@@ -195,27 +203,91 @@ export function GameSetup({ r }: { r: RoomApi }) {
   );
 }
 
+/** Los juegos ya instalados, para elegir uno sin volver a poner el link. */
+function InstalledGames({ r, groups, onChoose }: { r: RoomApi; groups: InstalledGame[][]; onChoose: (g: InstalledGame) => void }) {
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  return (
+    <ul className="game-list">
+      {groups.map((versions) => {
+        const key = gameKey(versions[0]);
+        const g = versions.find((v) => v.version === picked[key]) ?? versions[0];
+        const current = r.room?.game?.repo === key && r.room.game.version === g.version;
+        const name = g.name || g.repo;
+        return (
+          <li key={key} className={"game-item" + (current ? " current" : "")}>
+            <div className="game-info">
+              <b>{name}</b>
+              <span className="muted small">
+                {g.players && `${playersText(g.players)} · `}{key}
+              </span>
+            </div>
+            {versions.length > 1 ? (
+              <select aria-label={`Versión de ${name}`} value={g.version} onChange={(e) => setPicked({ ...picked, [key]: e.target.value })}>
+                {versions.map((v) => <option key={v.id} value={v.version}>v{v.version}</option>)}
+              </select>
+            ) : (
+              <span className="muted small">v{g.version}</span>
+            )}
+            <button disabled={r.status !== "open" || (current && r.room?.phase === "configuring")} aria-label={`Elegir ${name}`} onClick={() => onChoose(g)}>
+              {!current ? "Elegir" : r.room?.phase === "results" ? "Jugar otra" : "Elegido"}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function ChooseGame({ r }: { r: RoomApi }) {
-  const [repo, setRepo] = useState(() => localStorage.getItem("bg.lastRepo") ?? "");
+  const [games, setGames] = useState<InstalledGame[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [repo, setRepo] = useState("");
   const [tag, setTag] = useState("");
+  const last = useRef<{ repo: string; tag?: string } | null>(null);
+  useEffect(() => {
+    api<{ games: InstalledGame[] }>("GET", "/admin/games").then(
+      (d) => setGames(d.games),
+      (e) => {
+        setGames([]);
+        setError("No se pudo cargar la lista de juegos instalados: " + (e instanceof Error ? e.message : String(e)));
+      },
+    );
+  }, []);
+
   const pending = r.notices.find((n) => n.code === "new_author");
-  const choose = (confirmNewAuthor?: boolean) => {
-    localStorage.setItem("bg.lastRepo", repo.trim());
-    r.send({ t: "admin.chooseGame", repo: repo.trim(), ...(tag.trim() ? { tag: tag.trim() } : {}), ...(confirmNewAuthor ? { confirmNewAuthor } : {}) });
+  const choose = (what: { repo: string; tag?: string }, confirmNewAuthor?: boolean) => {
+    last.current = what;
+    r.send({ t: "admin.chooseGame", ...what, ...(confirmNewAuthor ? { confirmNewAuthor } : {}) });
   };
+  const form = (
+    <form className="stack" onSubmit={(e) => {
+      e.preventDefault();
+      if (repo.trim()) choose({ repo: repo.trim(), ...(tag.trim() ? { tag: tag.trim() } : {}) });
+    }}>
+      <label>
+        Repo de GitHub
+        <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="usuario/repo o https://github.com/usuario/repo" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+      </label>
+      <label>
+        Versión <span className="muted small">(opcional: tag del release, p. ej. v1.0.0; vacío = la última)</span>
+        <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="última" autoCapitalize="off" spellCheck={false} />
+      </label>
+      <button disabled={!repo.trim() || r.status !== "open"}>Agregar y elegir</button>
+    </form>
+  );
+  if (!games) return <p className="muted">Cargando juegos…</p>;
   return (
     <>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (repo.trim()) choose(); }}>
-        <label>
-          Repo de GitHub
-          <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="usuario/repo o https://github.com/usuario/repo" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-        </label>
-        <label>
-          Versión <span className="muted small">(opcional: tag del release, p. ej. v1.0.0; vacío = la última)</span>
-          <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="última" autoCapitalize="off" spellCheck={false} />
-        </label>
-        <button disabled={!repo.trim() || r.status !== "open"}>Elegir juego</button>
-      </form>
+      <ErrorText error={error} />
+      {games.length > 0 ? (
+        <>
+          <InstalledGames r={r} groups={groupGames(games)} onChoose={(g) => choose({ repo: gameKey(g), tag: g.tag })} />
+          <details>
+            <summary>Agregar otro juego con un link</summary>
+            {form}
+          </details>
+        </>
+      ) : form}
       {pending && (
         <Modal title="Autor nuevo" onClose={() => r.dismiss(pending.id)}>
           <p>
@@ -225,7 +297,7 @@ function ChooseGame({ r }: { r: RoomApi }) {
           <p>Instalalo solo si confiás en quien lo publicó.</p>
           <div className="row end">
             <button className="secondary" onClick={() => r.dismiss(pending.id)}>Cancelar</button>
-            <button onClick={() => { r.dismiss(pending.id); choose(true); }}>Confío, instalar</button>
+            <button onClick={() => { r.dismiss(pending.id); if (last.current) choose(last.current, true); }}>Confío, instalar</button>
           </div>
         </Modal>
       )}

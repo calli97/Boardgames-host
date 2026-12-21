@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -165,6 +166,17 @@ func listGames(g Games, inUse func(key, version string) bool) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
 			return
 		}
+		// De cada juego, la versión más nueva primero (List ya los agrupa por repo).
+		sort.SliceStable(rows, func(i, j int) bool {
+			a, b := rows[i], rows[j]
+			if a.Owner != b.Owner {
+				return a.Owner < b.Owner
+			}
+			if a.Repo != b.Repo {
+				return a.Repo < b.Repo
+			}
+			return version.Newer(a.Version, b.Version)
+		})
 		out := make([]gameView, 0, len(rows))
 		for _, row := range rows {
 			v := gameView{Game: row}

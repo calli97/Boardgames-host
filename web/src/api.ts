@@ -35,6 +35,7 @@ export interface InstalledGame {
   installedAt: string;
   name: string;
   inUse: boolean;
+  players: { min: number; max: number } | null;
 }
 
 export interface Endpoint {

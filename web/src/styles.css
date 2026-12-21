@@ -160,3 +160,9 @@ table.list .actions button { white-space: nowrap; }
 .game-frame { width: 100%; height: min(75vh, 44rem); border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
 .results ol { padding-left: 1.2rem; }
 .results .winner { font-weight: 700; font-size: 1.1rem; }
+
+.game-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.game-item { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem; }
+.game-item.current { border-color: var(--accent); }
+.game-info { flex: 1; min-width: 10rem; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.game-item select { width: auto; }

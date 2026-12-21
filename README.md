@@ -315,7 +315,10 @@ en el host con [goja](https://github.com/dop251/goja), JavaScript en Go puro.
 ### Instalar juegos (`internal/installer`)
 
 El admin elige un juego con `admin.chooseGame` poniendo `usuario/repo` o la URL
-de GitHub (también `.../releases/tag/v1.2.0`). El host:
+de GitHub (también `.../releases/tag/v1.2.0`). En la Sala, los juegos ya
+instalados aparecen en una lista: elegir uno manda su repo y su tag, así que no
+se le pide nada a GitHub. Se puede cambiar de juego en el lobby, mientras se
+configura (se sueltan los asientos) o al terminar una partida. El host:
 
 1. Pide el release a la API de GitHub (`latest` o el tag), sin login. Con la
    variable `GITHUB_TOKEN` usa ese token: sube el límite de pedidos y permite
@@ -347,7 +350,8 @@ Para autores de juegos: `bgh validate dist/` (o el `.zip` del release) hace
 los mismos controles que la instalación y además carga `logic.js` en goja y
 corre `setup`, `view` y `status` para cada cantidad de jugadores.
 
-API de admin: `GET /api/admin/games` (instalados, con `inUse`) y
+API de admin: `GET /api/admin/games` (instalados, con `inUse`; de cada juego,
+la versión más nueva primero) y
 `DELETE /api/admin/games/{id}` (409 si una partida o la sala usa esa versión).
 
 ## Front (`web/`)

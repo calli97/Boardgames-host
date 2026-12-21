@@ -439,3 +439,37 @@ func TestNewAuthorNeedsConfirm(t *testing.T) {
 	b.do(r2, `{"t":"admin.chooseGame","repo":"ana/juego"}`)
 	waitPhase(t, r2, PhaseConfiguring)
 }
+
+func TestSwitchGame(t *testing.T) {
+	eng := &fakeEngine{}
+	r := New(Config{Installer: &fakeInstaller{}, Engine: eng})
+	a := join(t, r, "1", "Nahuel", "admin")
+	b := join(t, r, "2", "Ana", "player")
+	choose := `{"t":"admin.chooseGame","repo":"x/y","tag":"v1.0.0"}`
+	a.do(r, choose)
+	waitPhase(t, r, PhaseConfiguring)
+	a.do(r, `{"t":"seat.take","seat":0}`)
+
+	// Configurando se puede cambiar sin cancelar antes; se arranca de cero.
+	a.do(r, choose)
+	waitPhase(t, r, PhaseConfiguring)
+	if st := r.State(); len(*st.Seats) != 0 {
+		t.Fatalf("asientos del juego anterior: %+v", *st.Seats)
+	}
+	a.do(r, `{"t":"seat.take","seat":0}`)
+	b.do(r, `{"t":"seat.take","seat":1}`)
+	a.do(r, `{"t":"admin.start"}`)
+	a.expectErr(r, choose, "wrong_phase")
+
+	eng.last.total = eng.last.meta - 1
+	a.do(r, `{"t":"match.move","moveId":"m","move":{"add":1}}`)
+	waitPhase(t, r, PhaseResults)
+	a.do(r, choose)
+	waitPhase(t, r, PhaseConfiguring)
+	// El que entra ahora no recibe la partida vieja.
+	for _, m := range join(t, r, "3", "Beto", "guest").drain() {
+		if m["t"] == "match.state" {
+			t.Fatalf("estado de la partida anterior: %v", m)
+		}
+	}
+}

@@ -415,7 +415,7 @@ func contains(ss []string, s string) bool {
 // ── admin ─────────────────────────────────────────────────────
 
 func (r *Room) chooseGame(c *Client, repo, tag string, confirmNewAuthor bool) {
-	if r.phase != PhaseLobby && r.phase != PhaseResults {
+	if r.phase == PhaseInstalling || r.phase == PhasePlaying {
 		r.sendErr(c, "wrong_phase", "primero terminá o cancelá la partida actual")
 		return
 	}
@@ -442,6 +442,9 @@ func (r *Room) chooseGame(c *Client, repo, tag string, confirmNewAuthor bool) {
 		}
 	}
 	r.resetGame()
+	// La partida terminada se suelta: quien entre mientras se arma la próxima
+	// no tiene que recibir su estado.
+	r.match, r.players = nil, nil
 	r.phase, r.progress = PhaseInstalling, 0
 	r.installGen++
 	gen := r.installGen

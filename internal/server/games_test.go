@@ -23,9 +23,13 @@ import (
 type fakeGames struct {
 	dir     string
 	removed []int64
+	list    []db.Game // nil = solo "ana/contador"
 }
 
 func (f *fakeGames) List(context.Context) ([]db.Game, error) {
+	if f.list != nil {
+		return f.list, nil
+	}
 	return []db.Game{{ID: 7, Owner: "ana", Repo: "contador", Version: "1.0.0",
 		Manifest: `{"name":"Contador","players":{"min":1,"max":4}}`}}, nil
 }
@@ -160,5 +164,25 @@ func TestAdminGamesAPI(t *testing.T) {
 	}
 	if code, _ := doJSON(t, admin, "DELETE", srv.URL+"/api/admin/games/7", ""); code != 204 || len(fg.removed) != 1 {
 		t.Fatalf("borrar: %d %v", code, fg.removed)
+	}
+}
+
+func TestListGamesNewestFirst(t *testing.T) {
+	srv, fg := gamesServer(t)
+	fg.list = []db.Game{
+		{ID: 1, Owner: "ana", Repo: "contador", Version: "1.9.0", Manifest: "{}"},
+		{ID: 2, Owner: "ana", Repo: "contador", Version: "1.10.0", Manifest: "{}"},
+		{ID: 3, Owner: "ana", Repo: "ludo", Version: "1.0.0", Manifest: "{}"},
+	}
+	admin := client(t)
+	login(t, admin, srv.URL, "nahuel", "clave-admin")
+	_, m := doJSON(t, admin, "GET", srv.URL+"/api/admin/games", "")
+	var got []string
+	for _, g := range m["games"].([]any) {
+		g := g.(map[string]any)
+		got = append(got, g["repo"].(string)+" "+g["version"].(string))
+	}
+	if strings.Join(got, ", ") != "contador 1.10.0, contador 1.9.0, ludo 1.0.0" {
+		t.Fatalf("orden: %v", got)
 	}
 }
