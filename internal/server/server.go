@@ -46,6 +46,8 @@ type Config struct {
 	// Extra son otros listeners atendidos por el mismo servidor, p. ej. las
 	// conexiones que llegan por el túnel del relay (D-17).
 	Extra []net.Listener
+	// Wrap envuelve el handler raíz (p. ej. para los desafíos HTTP-01 de ACME).
+	Wrap func(http.Handler) http.Handler
 }
 
 // New devuelve el handler raíz del host.
@@ -132,8 +134,12 @@ func Run(ctx context.Context, cfg Config) error {
 
 // Serve es como Run pero con un listener ya abierto (útil en tests).
 func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
+	h := New(cfg)
+	if cfg.Wrap != nil {
+		h = cfg.Wrap(h)
+	}
 	srv := &http.Server{
-		Handler:           New(cfg),
+		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}

@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -33,6 +34,7 @@ type Server struct {
 	WaitHost time.Duration
 
 	mu     sync.Mutex
+	port   int
 	sess   *yamux.Session
 	notify chan struct{} // se cierra y renueva en cada cambio de sesión
 	conns  chan struct{}
@@ -135,7 +137,9 @@ func (s *Server) ServeTunnel(ctx context.Context, ln net.Listener, publicPort in
 	}
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
 	defer stop()
-	hello := Hello{PublicURL: s.PublicURL, Port: publicPort}
+	s.mu.Lock()
+	s.port = publicPort
+	s.mu.Unlock()
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -152,12 +156,43 @@ func (s *Server) ServeTunnel(ctx context.Context, ln net.Listener, publicPort in
 			}
 			return err
 		}
-		go s.handleHost(tls.Server(c, tc), hello)
+		go s.handleHost(tls.Server(c, tc))
 	}
 }
 
-func (s *Server) handleHost(c *tls.Conn, hello Hello) {
+func (s *Server) hello() Hello {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Hello{PublicURL: s.PublicURL, Port: s.port}
+}
+
+// SetPublicURL cambia la URL para los jugadores (p. ej. cuando sale el
+// certificado HTTPS) y se la avisa al host conectado.
+func (s *Server) SetPublicURL(url string) {
+	s.init()
+	s.mu.Lock()
+	s.PublicURL = url
+	s.mu.Unlock()
+	if sess := s.session(); sess != nil {
+		go sendHello(sess, s.hello())
+	}
+}
+
+func sendHello(sess *yamux.Session, h Hello) {
+	st, err := sess.OpenStream()
+	if err != nil {
+		return
+	}
+	defer st.Close()
+	b, _ := json.Marshal(h)
+	if writeAddr(st, helloMarker) == nil {
+		_, _ = st.Write(b)
+	}
+}
+
+func (s *Server) handleHost(c *tls.Conn) {
 	remote := c.RemoteAddr().String()
+	hello := s.hello()
 	if err := relayHandshake(c, s.Token, hello); err != nil {
 		s.Logger.Warn("relay: host rechazado", "remote", remote, "err", err)
 		c.Close()
@@ -180,6 +215,17 @@ func (s *Server) handleHost(c *tls.Conn, hello Hello) {
 
 // ServePublic atiende a los jugadores en ln y los pasa por el túnel.
 func (s *Server) ServePublic(ctx context.Context, ln net.Listener) error {
+	return s.servePublic(ctx, ln, nil)
+}
+
+// ServePublicTLS es como ServePublic pero termina TLS en el relay (HTTPS
+// para los jugadores). tc tiene que ofrecer solo http/1.1 (y acme-tls/1):
+// el host recibe HTTP/1.1 en claro por el túnel, que ya va cifrado.
+func (s *Server) ServePublicTLS(ctx context.Context, ln net.Listener, tc *tls.Config) error {
+	return s.servePublic(ctx, ln, tc)
+}
+
+func (s *Server) servePublic(ctx context.Context, ln net.Listener, tc *tls.Config) error {
 	s.init()
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
 	defer stop()
@@ -200,6 +246,16 @@ func (s *Server) ServePublic(ctx context.Context, ln net.Listener) error {
 		case s.conns <- struct{}{}:
 			go func() {
 				defer func() { <-s.conns }()
+				if tc != nil {
+					t := tls.Server(c, tc)
+					_ = t.SetDeadline(time.Now().Add(10 * time.Second))
+					if err := t.Handshake(); err != nil || t.ConnectionState().NegotiatedProtocol == "acme-tls/1" {
+						t.Close() // handshake fallido o desafío TLS-ALPN-01 ya respondido
+						return
+					}
+					_ = t.SetDeadline(time.Time{})
+					c = t
+				}
 				s.forward(ctx, c)
 			}()
 		default:

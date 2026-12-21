@@ -188,7 +188,33 @@ y cada conexión pasa por el túnel (HTTP y WebSocket). Detalles:
 - También en el config: `relay = "mi-vps.com:7000"` y `relay_token = "..."`,
   o `BGH_RELAY` y `BGH_RELAY_TOKEN`.
 
-Entre el jugador y el relay el tráfico va por HTTP hasta que se active HTTPS.
+Entre el jugador y el relay el tráfico va por HTTP, salvo que se active HTTPS
+en el relay (abajo).
+
+### HTTPS automático (opcional)
+
+Con `--https`, quien tiene la IP pública pide un certificado de Let's Encrypt
+y lo renueva solo (certmagic). Let's Encrypt emite certificados para
+**direcciones IP** desde enero de 2026, solo con el perfil `shortlived` (~6
+días); bgh lo pide automáticamente cuando el nombre es una IP.
+
+```bash
+# host alcanzable directo: el 443 de afuera tiene que llegar a --https-addr
+bgh start --https                          # IP: la pública que el diagnóstico encontró alcanzable
+bgh start --https --https-name 1.2.3.4 --https-addr :8443
+# relay: termina TLS y manda HTTP por el túnel (que ya va cifrado)
+bgh relay --listen :80 --tunnel :7000 --token X --https --https-name 1.2.3.4
+```
+
+- Desafíos: TLS-ALPN-01 en el puerto HTTPS (Let's Encrypt entra por el 443)
+  y, en el host, HTTP-01 en su puerto HTTP si el 80 de afuera llega ahí.
+- Si el certificado no sale, todo sigue por HTTP, el cartel lo avisa y se
+  reintenta solo. Los certificados quedan en `<datos>/certs`.
+- `--acme-staging` usa el entorno de prueba de Let's Encrypt; `--acme-ca`
+  otra CA; `--acme-email` para avisos. También en el config: `https = true`,
+  `https_addr`, `https_names`, `acme_ca`, `acme_email`.
+- Los tests corren contra Pebble (la CA de prueba de Let's Encrypt) dentro
+  del proceso; `BGH_ACME_CA_ROOT` permite confiar en una CA de prueba.
 
 ### Sala por WebSocket (`/ws`)
 
@@ -327,6 +353,7 @@ internal/installer/ juegos desde GitHub Releases, zip seguro, /games
 internal/version/   versión del binario y del protocolo (hostApi)
 internal/service/   unidad de systemd para `bgh service`
 internal/relay/     modo relay: túnel TLS + yamux, `bgh relay`
+internal/tlsauto/   certificados de Let's Encrypt (también para IPs) con certmagic
 web/                front en React (Vite); web/dist queda embebido en el binario
 scripts/            build.sh, build-web.sh, sync-protocol.sh, test-install.sh
 install.sh          instalador desde GitHub Releases

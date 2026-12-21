@@ -45,7 +45,9 @@ const (
 	statusBadVersion = 2
 
 	handshakeTimeout = 10 * time.Second
-	keepAlive        = 15 * time.Second
+	// helloMarker en lugar de una dirección: el stream trae un Hello nuevo.
+	helloMarker = "!hello"
+	keepAlive   = 15 * time.Second
 )
 
 // Hello es lo que el relay le cuenta al host al conectarse.

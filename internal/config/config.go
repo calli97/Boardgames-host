@@ -21,6 +21,12 @@ type Config struct {
 	ProbeToken string `toml:"probe_token,omitempty"` // token de ese probe
 	Relay      string `toml:"relay,omitempty"`       // host:puerto del túnel de un `bgh relay` (D-17)
 	RelayToken string `toml:"relay_token,omitempty"` // token compartido con ese relay
+	// HTTPS automático (D-10), opcional.
+	HTTPS      bool     `toml:"https,omitempty"`
+	HTTPSAddr  string   `toml:"https_addr,omitempty"`  // default ":8443"
+	HTTPSNames []string `toml:"https_names,omitempty"` // IPs o dominios; vacío = la IP pública alcanzable
+	ACMECA     string   `toml:"acme_ca,omitempty"`     // default Let's Encrypt
+	ACMEEmail  string   `toml:"acme_email,omitempty"`
 }
 
 const appDir = "boardgames-host"

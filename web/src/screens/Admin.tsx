@@ -27,6 +27,7 @@ const statusText: Record<string, string> = { alcanzable: "✔ alcanzable", "no-a
 
 /** La URL pública que anda (relay o IP alcanzable), si hay. */
 export function publicURL(n: NetInfo): string | null {
+  if (n.https?.state === "ok" && n.https.url) return n.https.url;
   if (n.relay?.connected && n.relay.url) return n.relay.url;
   for (const e of [n.ipv4, n.ipv6]) if (e && e.status === "alcanzable") return e.url;
   return null;
@@ -50,6 +51,21 @@ export function NetInfoBanner() {
       {n.disabled && <p className="muted">El chequeo de red está apagado (--no-netcheck).</p>}
       <div className="netinfo">
         <div className="stack">
+          {n.https && (
+            <div className="endpoint">
+              {n.https.state === "ok" && n.https.url ? (
+                <>
+                  <code>{n.https.url}</code> <span className="st alcanzable">🔒 HTTPS</span>
+                  <CopyButton text={n.https.url} />
+                  {n.https.notAfter && <p className="muted small">Certificado hasta {fmtDate(n.https.notAfter)} (se renueva solo).</p>}
+                </>
+              ) : n.https.state === "error" ? (
+                <p className="hint">HTTPS: no salió el certificado ({n.https.error}). Se sigue por HTTP y se reintenta solo.</p>
+              ) : (
+                <p className="muted small">HTTPS: obteniendo el certificado…</p>
+              )}
+            </div>
+          )}
           {n.relay && (
             <div className="endpoint">
               {n.relay.connected && n.relay.url ? (

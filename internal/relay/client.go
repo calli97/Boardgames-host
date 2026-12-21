@@ -3,7 +3,9 @@ package relay
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -153,7 +155,11 @@ func (c *Client) session(ctx context.Context) error {
 			}
 			return err
 		}
-		go c.ln.deliver(st)
+		go c.ln.deliver(st, func(h Hello) {
+			url := PublicURL(c.Addr, h)
+			c.Logger.Info("relay: URL nueva", "url", url)
+			c.state(url, nil)
+		})
 	}
 }
 
@@ -175,14 +181,22 @@ func newListener(addr string) *Listener {
 	return &Listener{addr: relayAddr(addr), conns: make(chan net.Conn), done: make(chan struct{})}
 }
 
-func (l *Listener) deliver(st *yamux.Stream) {
+func (l *Listener) deliver(st *yamux.Stream, onHello func(Hello)) {
 	_ = st.SetReadDeadline(time.Now().Add(10 * time.Second))
 	a, err := readAddr(st)
-	_ = st.SetReadDeadline(time.Time{})
 	if err != nil {
 		st.Close()
 		return
 	}
+	if a == helloMarker {
+		var h Hello
+		if json.NewDecoder(io.LimitReader(st, 4096)).Decode(&h) == nil {
+			onHello(h)
+		}
+		st.Close()
+		return
+	}
+	_ = st.SetReadDeadline(time.Time{})
 	var remote net.Addr = relayAddr(a)
 	if ap, err := netip.ParseAddrPort(a); err == nil {
 		remote = net.TCPAddrFromAddrPort(ap)

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -28,7 +29,7 @@ func TestLoadSave(t *testing.T) {
 		t.Errorf("no debería mencionar password:\n%s", b)
 	}
 	got, found, err := Load(p)
-	if err != nil || !found || got != c {
+	if err != nil || !found || !reflect.DeepEqual(got, c) {
 		t.Fatalf("got %+v %v %v", got, found, err)
 	}
 	if err := os.WriteFile(p, []byte("addr = \n"), 0o600); err != nil {

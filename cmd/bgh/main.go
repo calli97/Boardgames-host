@@ -126,10 +126,15 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	noNetcheck := fs.Bool("no-netcheck", false, "no diagnosticar la red al arrancar")
 	relayFlag := fs.String("relay", "", "host:puerto del túnel de un `bgh relay`, para jugar detrás de CGNAT (default $BGH_RELAY o el del config)")
 	relayTokenFlag := fs.String("relay-token", "", "token compartido con el relay (default $BGH_RELAY_TOKEN o el del config)")
+	hf := addHTTPSFlags(fs, ":8443")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	_, cfg, _, err := pf.load()
+	if err != nil {
+		return err
+	}
+	httpsOpt, err := hf.resolve(cfg, ":8443")
 	if err != nil {
 		return err
 	}
@@ -181,11 +186,30 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	nonce := netcheck.NewNonce()
 	var info atomic.Pointer[netinfo.Info]
 	info.Store(&netinfo.Info{Pending: !*noNetcheck, Disabled: *noNetcheck})
+	var relayInfo atomic.Pointer[netinfo.Relay]
+	var hs *lazyHTTPS
+	snapshot := func() netinfo.Info {
+		in := *info.Load()
+		in.Relay = relayInfo.Load()
+		if hs != nil {
+			in.HTTPS = hs.status.Load()
+		}
+		return in
+	}
+	banner := func() { in := snapshot(); fmt.Fprint(stdout, in.Banner(version.Version, admin.Username)) }
+	var extra []net.Listener
+
+	// HTTPS automático (D-10), opcional: listener propio con certificado de
+	// Let's Encrypt; el HTTP sigue andando (red local y si falla el certificado).
+	if httpsOpt != nil {
+		if hs, err = openHTTPS(httpsOpt, cfg.DataDir, logger); err != nil {
+			return err
+		}
+		extra = append(extra, hs.Listener())
+	}
 
 	// Modo relay (D-17): conexión saliente al relay; los jugadores llegan
 	// por el túnel al mismo servidor HTTP.
-	var relayInfo atomic.Pointer[netinfo.Relay]
-	var extra []net.Listener
 	var rc *relay.Client
 	if relayAddr != "" {
 		relayInfo.Store(&netinfo.Relay{Addr: relayAddr})
@@ -198,26 +222,18 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 				}
 				relayInfo.Store(r)
 				if url != "" && lastURL.Swap(url) != url {
-					// Primera conexión (o URL nueva): el cartel con la URL del relay.
-					in := *info.Load()
-					in.Relay = r
-					fmt.Fprint(stdout, in.Banner(version.Version, admin.Username))
+					banner() // primera conexión (o URL nueva): el cartel con la URL del relay
 				}
 			}}
 		extra = append(extra, rc.Listener())
 	}
-	currentInfo := func() any {
-		in := *info.Load()
-		in.Relay = relayInfo.Load()
-		return &in
-	}
 
+	var startHTTPS func([]string)
 	onListen := func(a net.Addr) {
 		bindHost, _, _ := net.SplitHostPort(addr)
 		port := a.(*net.TCPAddr).Port
 		local, _ := netcheck.LocalAddrs()
-		first := &netinfo.Info{Port: port, Local: netinfo.LocalURLs(bindHost, port, local), Pending: !*noNetcheck, Disabled: *noNetcheck}
-		info.Store(first)
+		info.Store(&netinfo.Info{Port: port, Local: netinfo.LocalURLs(bindHost, port, local), Pending: !*noNetcheck, Disabled: *noNetcheck})
 		if rc != nil {
 			go func() {
 				if err := rc.Run(ctx); err != nil {
@@ -225,9 +241,27 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 				}
 			}()
 		}
+		if hs != nil {
+			hs.httpPort = port
+			var quiet atomic.Bool // durante Start, el cartel lo imprime quien llamó
+			hs.onChange = func() {
+				if st := hs.status.Load(); !quiet.Load() && (st.State == "ok" || st.State == "error") {
+					banner()
+				}
+			}
+			start := func(names []string) {
+				quiet.Store(true)
+				hs.Start(ctx, names) // no bloquea: el certificado se pide en segundo plano
+				quiet.Store(false)
+			}
+			if len(httpsOpt.Names) > 0 || *noNetcheck {
+				start(nil)
+			} else {
+				startHTTPS = start
+			}
+		}
 		if *noNetcheck {
-			first.Relay = relayInfo.Load()
-			fmt.Fprint(stdout, first.Banner(version.Version, admin.Username))
+			banner()
 			return
 		}
 		go func() { // D-15: el diagnóstico no frena el arranque
@@ -237,20 +271,26 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			}
 			in := netinfo.FromReport(rep, bindHost, port)
 			info.Store(&in)
-			in.Relay = relayInfo.Load()
-			fmt.Fprint(stdout, in.Banner(version.Version, admin.Username))
+			if startHTTPS != nil {
+				startHTTPS(autoNames(in))
+			}
+			banner()
 		}()
 	}
-	return server.Run(ctx, server.Config{
+	cfgSrv := server.Config{
 		Addr: addr, Static: web.Dist(), Logger: logger,
 		Auth:       auth.NewService(store, logger),
 		Room:       rm,
 		Games:      inst,
 		ProbeNonce: nonce,
-		NetInfo:    currentInfo,
+		NetInfo:    func() any { in := snapshot(); return &in },
 		OnListen:   onListen,
 		Extra:      extra,
-	})
+	}
+	if hs != nil {
+		cfgSrv.Wrap = hs.Wrap
+	}
+	return server.Run(ctx, cfgSrv)
 }
 
 func cmdNetcheck(ctx context.Context, args []string, stdout, stderr io.Writer) error {

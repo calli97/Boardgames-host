@@ -55,6 +55,15 @@ type Info struct {
 	Pending    bool             `json:"pending,omitempty"`  // netcheck todavía corriendo
 	Disabled   bool             `json:"disabled,omitempty"` // --no-netcheck
 	Relay      *Relay           `json:"relay,omitempty"`    // modo relay (D-17)
+	HTTPS      *HTTPS           `json:"https,omitempty"`    // certificado automático (D-10)
+}
+
+// HTTPS es el estado del certificado automático.
+type HTTPS struct {
+	URL      string    `json:"url,omitempty"`
+	State    string    `json:"state"` // "esperando", "obteniendo", "ok", "error"
+	NotAfter time.Time `json:"notAfter,omitzero"`
+	Error    string    `json:"error,omitempty"`
 }
 
 // Relay es el estado de la conexión con un `bgh relay`.
@@ -167,6 +176,22 @@ func (in Info) Banner(version, admin string) string {
 			lines = append(lines, fmt.Sprintf("%-9s %s  ✘ %s", "Relay:", r.Addr, r.Error))
 		default:
 			lines = append(lines, fmt.Sprintf("%-9s %s  conectando…", "Relay:", r.Addr))
+		}
+	}
+	if h := in.HTTPS; h != nil {
+		switch h.State {
+		case "ok":
+			lines = append(lines, fmt.Sprintf("%-9s %s  ✔ certificado hasta %s", "HTTPS:", h.URL, h.NotAfter.Local().Format("02/01 15:04")))
+		case "error":
+			if h.URL == "" {
+				lines = append(lines, fmt.Sprintf("%-9s ✘ %s; se sigue por HTTP", "HTTPS:", h.Error))
+			} else {
+				lines = append(lines, fmt.Sprintf("%-9s %s  ✘ sin certificado: se sigue por HTTP", "HTTPS:", h.URL))
+			}
+		case "esperando":
+			lines = append(lines, fmt.Sprintf("%-9s esperando el diagnóstico de red para elegir la IP…", "HTTPS:"))
+		default:
+			lines = append(lines, fmt.Sprintf("%-9s %s  obteniendo certificado…", "HTTPS:", h.URL))
 		}
 	}
 	if admin != "" {
