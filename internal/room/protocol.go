@@ -34,6 +34,12 @@ type GameInfo struct {
 	Name    string           `json:"name"`
 	Version string           `json:"version"`
 	Players game.PlayerRange `json:"players"`
+	// Repo es "owner/repo" de GitHub; ClientURL, la página del juego para el iframe.
+	Repo        string           `json:"repo,omitempty"`
+	ClientURL   string           `json:"clientUrl,omitempty"`
+	Description string           `json:"description,omitempty"`
+	OptionDefs  []game.OptionDef `json:"optionDefs,omitempty"`
+	Colors      []string         `json:"colors,omitempty"`
 }
 
 // Seat es Player & {userId}.

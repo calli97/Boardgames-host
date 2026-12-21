@@ -142,7 +142,7 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 
 	// Instalador de juegos desde GitHub (D-12, D-13) y motor de partidas (D-11).
 	inst := &installer.Installer{DB: g, DataDir: cfg.DataDir, HostAPI: version.HostAPI, Logger: logger,
-		Token: os.Getenv("GITHUB_TOKEN")}
+		Token: os.Getenv("GITHUB_TOKEN"), APIBase: os.Getenv("BGH_GITHUB_API")}
 	engine := &gameengine.Engine{DB: g, Logger: logger, Packages: inst}
 	rm := room.New(room.Config{Installer: inst, Engine: engine.ForRoom(), ServerVersion: version.Version, Logger: logger})
 	if err := engine.RestoreInto(ctx, rm); err != nil && !errors.Is(err, gameengine.ErrNoActive) {

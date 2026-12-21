@@ -3,13 +3,15 @@
 Servidor para jugar juegos de mesa con amigos desde el navegador. Un solo
 binario (`bgh`) que sirve el front, la API y el WebSocket en un mismo puerto.
 
-Estado: esqueleto inicial. Funcionan `bgh init` (admin y configuración),
-`bgh start` (front de muestra, login, cartel de IP) y `bgh netcheck`
-(diagnóstico de red).
+Estado: se puede jugar de punta a punta. `bgh init` crea el admin, `bgh start`
+levanta el host (front en React, login, invitaciones, sala, instalador de
+juegos desde GitHub, partidas) y `bgh netcheck` diagnostica la red.
 
 ## Compilar
 
 Requiere Go 1.26+. Todo es Go puro (`CGO_ENABLED=0`), incluida la base SQLite.
+El front ya compilado está commiteado en `web/dist`, así que para compilar el
+binario no hace falta Node.
 
 ```bash
 bash scripts/build.sh       # bin/bgh
@@ -191,6 +193,44 @@ El front de cada juego se sirve en `/games/USUARIO/REPO/VERSION/...` con:
 API de admin: `GET /api/admin/games` (instalados, con `inUse`) y
 `DELETE /api/admin/games/{id}` (409 si una partida o la sala usa esa versión).
 
+## Front (`web/`)
+
+React + TypeScript con Vite, en español y pensado para celular. Pantallas:
+login, `/join/TOKEN` (entrar con apodo), sala (miembros, chat, asientos y
+colores), panel del admin (elegir juego, opciones, empezar o cancelar,
+invitaciones con link y QR, usuarios, juegos instalados, dirección del host con
+QR), partida y resultado.
+
+La UI de cada juego corre en un `<iframe sandbox="allow-scripts">`: origen
+opaco, sin cookies ni acceso a la API. La página del host hace de puente
+(`web/src/bridge.ts`): solo acepta mensajes de la ventana de ese iframe que
+pasen `isGameToHost`, reenvía las jugadas por `/ws` y le manda `init`, `state`
+y `moveResult`. El WebSocket se reconecta solo, con espera creciente.
+
+Requiere Node 20+.
+
+```bash
+cd web && npm ci
+npm run dev                  # Vite en :5173 con proxy al host (BGH_TARGET, por defecto http://localhost:8080)
+npm test                     # vitest: puente y reconexión
+bash scripts/build-web.sh    # tests + build a web/dist (commitearlo)
+```
+
+Para desarrollo, `bgh start` corre aparte y se abre `http://localhost:5173`.
+
+El protocolo (`web/src/protocol`) es una copia de
+`boardgame-sdk/packages/protocol/src`: después de cambiarlo en el SDK, correr
+`bash scripts/sync-protocol.sh` (con `SDK=ruta` si el SDK no está al lado).
+Cuando `@boardgames/protocol` se publique en npm se puede reemplazar la copia
+por la dependencia; publicarlo es una decisión pendiente.
+
+El servidor devuelve `index.html` para cualquier ruta que no sea un archivo ni
+`/api`, `/games`, `/ws` o `/.well-known`, con una CSP propia
+(`frame-ancestors 'none'`).
+
+Para probar el instalador contra otra API (p. ej. una falsa), `BGH_GITHUB_API`
+cambia la URL base de la API de GitHub.
+
 ## Estructura
 
 ```
@@ -206,11 +246,10 @@ internal/game/      manifest de juegos y tipos comunes del protocolo
 internal/gameengine/ reglas con goja, partidas guardadas y retomables
 internal/installer/ juegos desde GitHub Releases, zip seguro, /games
 internal/version/   versión del binario y del protocolo (hostApi)
-web/                front embebido (por ahora un index.html de muestra)
+web/                front en React (Vite); web/dist queda embebido en el binario
+scripts/            build.sh, build-web.sh, sync-protocol.sh
 ```
 
 ## Pendiente
 
-- Cartel de IP en el panel admin con botón copiar y QR.
-- Panel admin en el front (la API ya está).
 - Respaldo con servicios públicos de port check y heurística de traceroute.

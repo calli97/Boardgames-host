@@ -1,5 +1,5 @@
-// Package server arma el servidor HTTP del host: front embebido, API y
-// (más adelante) WebSocket, todo en un mismo puerto (D-06).
+// Package server arma el servidor HTTP del host: front embebido, API,
+// WebSocket y el front de cada juego, todo en un mismo puerto (D-06).
 package server
 
 import (
@@ -114,7 +114,7 @@ func New(cfg Config) http.Handler {
 		r.Get("/games/{owner}/{repo}/{version}/*", serveGame(cfg.Games))
 	}
 
-	r.Handle("/*", http.FileServerFS(cfg.Static))
+	r.Handle("/*", spaHandler(cfg.Static))
 	return r
 }
 

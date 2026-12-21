@@ -181,7 +181,12 @@ func (r *Room) state() State {
 	}
 	if r.pkg != nil && r.phase != PhaseLobby {
 		m := r.pkg.Manifest
-		st.Game = &GameInfo{ID: m.ID, Name: m.Name, Version: m.Version, Players: m.Players}
+		st.Game = &GameInfo{ID: m.ID, Name: m.Name, Version: m.Version, Players: m.Players,
+			Description: m.Description, OptionDefs: m.Options, Colors: m.Colors}
+		if r.pkg.Owner != "" {
+			st.Game.Repo = r.pkg.Owner + "/" + r.pkg.Repo
+			st.Game.ClientURL = r.pkg.ClientPath() + m.Client
+		}
 	}
 	if r.phase == PhaseInstalling {
 		p := r.progress

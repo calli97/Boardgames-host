@@ -1,7 +1,7 @@
 // Package web embebe el front del host en el binario (D-06: un solo puerto).
 //
-// Por ahora dist/ tiene un index.html de muestra. Cuando exista el front en
-// React, su build (Vite) va a escribir acá y quedará embebido igual.
+// dist/ es el build del front en React (scripts/build-web.sh) y se commitea,
+// así `go build` no necesita Node.
 package web
 
 import (
