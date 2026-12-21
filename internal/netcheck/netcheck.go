@@ -25,9 +25,13 @@ const (
 
 // Options configura la corrida de netcheck.
 type Options struct {
-	Port       int           // puerto a probar (el del host)
-	ProbeURL   string        // URL de un `bgh probe`; vacío = no probar alcanzabilidad
-	ProbeToken string        // token del probe, si lo pide
+	Port       int    // puerto a probar (el del host)
+	ProbeURL   string // URL de un `bgh probe`; vacío = no probar alcanzabilidad
+	ProbeToken string // token del probe, si lo pide
+	// ProbeNonce: si no está vacío, el puerto ya lo atiende otro servidor
+	// (p. ej. `bgh start`) que responde este nonce en ProbePath; netcheck no
+	// abre el puerto por su cuenta.
+	ProbeNonce string
 	Timeout    time.Duration // por consulta externa
 	Offline    bool          // no consultar nada fuera de la LAN
 
@@ -142,13 +146,16 @@ func Run(ctx context.Context, o Options) Report {
 }
 
 func runProbe(ctx context.Context, r *Report, o Options) {
-	nonce := newNonce()
-	stop, err := ListenForProbe(o.Port, nonce)
-	if err != nil {
-		r.ProbeError = err.Error()
-		return
+	nonce := o.ProbeNonce
+	if nonce == "" {
+		nonce = newNonce()
+		stop, err := ListenForProbe(o.Port, nonce)
+		if err != nil {
+			r.ProbeError = err.Error()
+			return
+		}
+		defer stop()
 	}
-	defer stop()
 	timeout := o.Timeout + 6*time.Second // el probe espera hasta 5 s la conexión de vuelta
 	var wg sync.WaitGroup
 	wg.Add(1)

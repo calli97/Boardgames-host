@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // linuxIGDDesc imita la descripción de un "Linux Internet Gateway Device"
@@ -254,5 +255,56 @@ func TestUFWSuggestionHiddenWhenReachable(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s: aviso de ufw = %v, quiero %v", name, got, tc.want)
 		}
+	}
+}
+
+func TestParseIfInet6AndStable(t *testing.T) {
+	in := `20010db80abc0defa8bbccfffe001122 02 40 00 00     eth0
+20010db80abc0def000000000000aaaa 02 40 00 01     eth0
+fe80000000000000a8bbccfffe001122 02 40 20 80     eth0
+`
+	m := parseIfInet6(strings.NewReader(in))
+	if m[netip.MustParseAddr("2001:db8:abc:def::aaaa")]&ifaFTemporary == 0 {
+		t.Errorf("la ::aaaa es temporaria: %v", m)
+	}
+	if m[netip.MustParseAddr("2001:db8:abc:def:a8bb:ccff:fe00:1122")] != 0 {
+		t.Errorf("flags de la estable: %v", m)
+	}
+	local := []LocalAddr{
+		{IP: netip.MustParseAddr("2001:db8:abc:def::aaaa"), Kind: KindGlobal6, Temporary: true},
+		{IP: netip.MustParseAddr("2001:db8:abc:def::1"), Kind: KindGlobal6},
+		{IP: netip.MustParseAddr("2001:db8:abc:def::2"), Kind: KindGlobal6},
+	}
+	if got := StableIPv6(local, netip.MustParseAddr("2001:db8:abc:def::aaaa")); got != netip.MustParseAddr("2001:db8:abc:def::1") {
+		t.Errorf("vista temporaria → primera estable, got %v", got)
+	}
+	if got := StableIPv6(local, netip.MustParseAddr("2001:db8:abc:def::2")); got != netip.MustParseAddr("2001:db8:abc:def::2") {
+		t.Errorf("vista estable → esa, got %v", got)
+	}
+}
+
+func TestRunProbeExternalNonce(t *testing.T) {
+	// El puerto ya lo atiende "bgh start" (acá un httptest con el nonce):
+	// netcheck no debe intentar abrirlo y la prueba tiene que dar OK.
+	nonce := NewNonce()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+ProbePath, NonceHandler(nonce))
+	host := httptest.NewServer(mux)
+	defer host.Close()
+	port := host.Listener.Addr().(*net.TCPAddr).Port
+
+	probe := httptest.NewServer(ProbeHandler(ProbeServerConfig{MinInterval: time.Nanosecond, DialTimeout: 2 * time.Second}))
+	defer probe.Close()
+
+	var r Report
+	runProbe(context.Background(), &r, Options{Port: port, ProbeURL: probe.URL, ProbeNonce: nonce, Timeout: time.Second})
+	if r.ProbeError != "" || r.Reach4 == nil || !r.Reach4.Reachable {
+		t.Fatalf("esperaba alcanzable con nonce externo: err=%q reach=%+v", r.ProbeError, r.Reach4)
+	}
+	// Sin nonce externo, netcheck intenta abrir el puerto ocupado y falla.
+	var r2 Report
+	runProbe(context.Background(), &r2, Options{Port: port, ProbeURL: probe.URL, Timeout: time.Second})
+	if r2.ProbeError == "" {
+		t.Fatalf("con el puerto ocupado debería fallar: %+v", r2)
 	}
 }

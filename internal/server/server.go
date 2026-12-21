@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/calli97/Boardgames-host/internal/netcheck"
 	"github.com/calli97/Boardgames-host/internal/version"
 )
 
@@ -23,6 +24,14 @@ type Config struct {
 	Addr   string // p. ej. ":8080"
 	Static fs.FS  // front embebido
 	Logger *slog.Logger
+
+	// ProbeNonce se responde en netcheck.ProbePath para que un `bgh probe`
+	// pueda confirmar que el puerto llega a este host mientras corre.
+	ProbeNonce string
+	// NetInfo devuelve el estado del cartel de IP para /api/netinfo; nil = 404.
+	NetInfo func() any
+	// OnListen se llama con la dirección real una vez abierto el puerto.
+	OnListen func(addr net.Addr)
 }
 
 // New devuelve el handler raíz del host.
@@ -33,10 +42,20 @@ func New(cfg Config) http.Handler {
 	r.Use(requestLogger(cfg.Logger))
 	r.Use(middleware.Recoverer)
 
+	if cfg.ProbeNonce != "" {
+		r.Get(netcheck.ProbePath, netcheck.NonceHandler(cfg.ProbeNonce))
+	}
+
 	r.Route("/api", func(r chi.Router) {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"))
 		r.Get("/health", handleHealth)
 		r.Get("/version", handleVersion)
+		if cfg.NetInfo != nil {
+			// TODO: solo admin cuando exista el login.
+			r.Get("/netinfo", func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusOK, cfg.NetInfo())
+			})
+		}
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 		})
@@ -67,6 +86,9 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+	if cfg.OnListen != nil {
+		cfg.OnListen(ln.Addr())
+	}
 
 	select {
 	case err := <-errc:

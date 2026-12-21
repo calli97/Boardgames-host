@@ -3,8 +3,8 @@
 Servidor para jugar juegos de mesa con amigos desde el navegador. Un solo
 binario (`bgh`) que sirve el front, la API y el WebSocket en un mismo puerto.
 
-Estado: esqueleto inicial. Funciona `bgh start` (front de muestra + `/api/health`)
-y `bgh netcheck` (diagnóstico de red).
+Estado: esqueleto inicial. Funciona `bgh start` (front de muestra, `/api/health`,
+cartel de IP) y `bgh netcheck` (diagnóstico de red).
 
 ## Compilar
 
@@ -19,7 +19,9 @@ go test ./...
 ## Comandos
 
 ```bash
-bgh start --addr :8080          # levanta el host
+bgh start --addr :8080          # levanta el host y muestra el cartel de IP
+bgh start --probe http://mi-vps:7070 --token SECRETO   # + prueba real del puerto con el host corriendo
+bgh start --no-netcheck         # sin diagnóstico de red al arrancar
 bgh netcheck --port 8080        # ¿IPv4 pública, NAT, CGNAT? ¿IPv6?
 bgh netcheck --probe http://mi-vps:7070 --token SECRETO   # + prueba real del puerto
 bgh probe --listen :7070 --token SECRETO                  # en una máquina con IP pública
@@ -27,6 +29,27 @@ bgh version
 ```
 
 `bgh netcheck --json` da la salida en JSON y `-v` muestra cada consulta.
+
+### Cartel de IP (`bgh start`)
+
+Apenas abre el puerto, `bgh start` corre `netcheck` en segundo plano y
+muestra un recuadro con las URLs para entrar:
+
+```
+┌────────────────────────────────────────────────────────────┐
+│ BoardGames Host v0.1 corriendo                             │
+│ Local:    http://192.168.0.100:8080                        │
+│ Internet: http://198.51.100.236:8080  ✔ alcanzable         │
+│ IPv6:     http://[2001:db8:abc:def::1]:8080  ? sin probar  │
+└────────────────────────────────────────────────────────────┘
+```
+
+- Solo se llama "Internet" a la IPv4 que pasó la prueba; si no, aparece como
+  `IPv4:` con `✘ no alcanzable` o `? sin probar` y la sugerencia principal.
+- La IPv6 que se muestra es la estable (no la temporaria de privacidad).
+- Mientras corre, el host responde el nonce en `/.well-known/bgh-probe`, así
+  la prueba con `--probe` funciona sin cerrar el servidor.
+- Lo mismo está en JSON en `GET /api/netinfo`.
 
 ### Cómo decide `netcheck`
 
@@ -49,13 +72,14 @@ un token.
 cmd/bgh/            subcomandos (start, netcheck, probe, version)
 internal/server/    router chi, API, front embebido
 internal/netcheck/  diagnóstico de red y probe
+internal/netinfo/   cartel de IP y datos de /api/netinfo
 internal/version/   versión del binario y del protocolo (hostApi)
 web/                front embebido (por ahora un index.html de muestra)
 ```
 
 ## Pendiente
 
-- Cartel de IPs al arrancar (D-15) usando `netcheck`.
+- Cartel de IP en el panel admin con botón copiar y QR.
 - Base de datos (GORM + SQLite), usuarios, sesiones, invitaciones.
 - WebSocket del lobby y de la partida.
 - Ejecución de la lógica de juegos con goja.

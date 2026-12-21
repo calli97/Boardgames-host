@@ -10,13 +10,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/calli97/Boardgames-host/internal/netcheck"
+	"github.com/calli97/Boardgames-host/internal/netinfo"
 	"github.com/calli97/Boardgames-host/internal/server"
 	"github.com/calli97/Boardgames-host/internal/version"
 	"github.com/calli97/Boardgames-host/web"
@@ -25,7 +28,9 @@ import (
 const usage = `bgh — BoardGames Host
 
 Uso:
-  bgh start     [--addr :8080]          levanta el host (front + API en un puerto)
+  bgh start     [--addr :8080] [--probe URL] [--token X] [--no-netcheck]
+                                        levanta el host (front + API en un puerto)
+                                        y muestra el cartel con las URLs para entrar
   bgh netcheck  [--port 8080] [--probe URL] [--json] [-v]
                                         diagnostica IPv4 pública / CGNAT / IPv6 y el puerto
   bgh probe     [--listen :7070] [--token X]
@@ -53,7 +58,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 	switch args[0] {
 	case "start":
-		return cmdStart(ctx, args[1:], stderr)
+		return cmdStart(ctx, args[1:], stdout, stderr)
 	case "netcheck":
 		return cmdNetcheck(ctx, args[1:], stdout, stderr)
 	case "probe":
@@ -76,10 +81,13 @@ func newFlags(name string, stderr io.Writer) *flag.FlagSet {
 	return fs
 }
 
-func cmdStart(ctx context.Context, args []string, stderr io.Writer) error {
+func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("start", stderr)
 	addr := fs.String("addr", ":8080", "dirección y puerto donde escuchar")
 	debug := fs.Bool("debug", false, "logs detallados")
+	probe := fs.String("probe", os.Getenv("BGH_PROBE_URL"), "URL de un `bgh probe` para probar si se llega desde internet")
+	token := fs.String("token", os.Getenv("BGH_PROBE_TOKEN"), "token del probe, si lo pide")
+	noNetcheck := fs.Bool("no-netcheck", false, "no diagnosticar la red al arrancar")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -89,8 +97,37 @@ func cmdStart(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	logger.Info("BoardGames Host arrancando", "version", version.Version, "addr", *addr)
-	// Próximo: cartel con URLs LAN / pública / IPv6 (D-15) usando netcheck.
-	return server.Run(ctx, server.Config{Addr: *addr, Static: web.Dist(), Logger: logger})
+
+	nonce := netcheck.NewNonce()
+	var info atomic.Pointer[netinfo.Info]
+	info.Store(&netinfo.Info{Pending: !*noNetcheck, Disabled: *noNetcheck})
+
+	onListen := func(a net.Addr) {
+		bindHost, _, _ := net.SplitHostPort(*addr)
+		port := a.(*net.TCPAddr).Port
+		local, _ := netcheck.LocalAddrs()
+		first := &netinfo.Info{Port: port, Local: netinfo.LocalURLs(bindHost, port, local), Pending: !*noNetcheck, Disabled: *noNetcheck}
+		info.Store(first)
+		if *noNetcheck {
+			fmt.Fprint(stdout, first.Banner(version.Version, ""))
+			return
+		}
+		go func() { // D-15: el diagnóstico no frena el arranque
+			rep := netcheck.Run(ctx, netcheck.Options{Port: port, ProbeURL: *probe, ProbeToken: *token, ProbeNonce: nonce})
+			if ctx.Err() != nil {
+				return
+			}
+			in := netinfo.FromReport(rep, bindHost, port)
+			info.Store(&in)
+			fmt.Fprint(stdout, in.Banner(version.Version, ""))
+		}()
+	}
+	return server.Run(ctx, server.Config{
+		Addr: *addr, Static: web.Dist(), Logger: logger,
+		ProbeNonce: nonce,
+		NetInfo:    func() any { return info.Load() },
+		OnListen:   onListen,
+	})
 }
 
 func cmdNetcheck(ctx context.Context, args []string, stdout, stderr io.Writer) error {

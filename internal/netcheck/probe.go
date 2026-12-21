@@ -56,6 +56,19 @@ type ProbeResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
+// NewNonce genera un nonce aleatorio para la prueba de alcanzabilidad.
+func NewNonce() string { return newNonce() }
+
+// NonceHandler responde el nonce en GET ProbePath (para montarlo en un
+// servidor ya corriendo, p. ej. `bgh start`).
+func NonceHandler(nonce string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, nonce)
+	}
+}
+
 func newNonce() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
@@ -65,10 +78,7 @@ func newNonce() string {
 // nonceHandler responde el nonce en ProbePath.
 func nonceHandler(nonce string) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+ProbePath, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(w, nonce)
-	})
+	mux.HandleFunc("GET "+ProbePath, NonceHandler(nonce))
 	return mux
 }
 
