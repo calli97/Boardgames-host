@@ -21,6 +21,7 @@ import (
 	"github.com/calli97/Boardgames-host/internal/auth"
 	"github.com/calli97/Boardgames-host/internal/db"
 	"github.com/calli97/Boardgames-host/internal/gameengine"
+	"github.com/calli97/Boardgames-host/internal/installer"
 	"github.com/calli97/Boardgames-host/internal/netcheck"
 	"github.com/calli97/Boardgames-host/internal/netinfo"
 	"github.com/calli97/Boardgames-host/internal/room"
@@ -139,10 +140,11 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	_ = store.PurgeExpired(ctx)
 	logger.Info("BoardGames Host arrancando", "version", version.Version, "addr", addr, "data", cfg.DataDir)
 
-	// Motor de partidas (D-11). El instalador de juegos llega en el próximo
-	// paso; sin él no se pueden elegir juegos ni retomar partidas.
-	engine := &gameengine.Engine{DB: g, Logger: logger}
-	rm := room.New(room.Config{Engine: engine.ForRoom(), ServerVersion: version.Version, Logger: logger})
+	// Instalador de juegos desde GitHub (D-12, D-13) y motor de partidas (D-11).
+	inst := &installer.Installer{DB: g, DataDir: cfg.DataDir, HostAPI: version.HostAPI, Logger: logger,
+		Token: os.Getenv("GITHUB_TOKEN")}
+	engine := &gameengine.Engine{DB: g, Logger: logger, Packages: inst}
+	rm := room.New(room.Config{Installer: inst, Engine: engine.ForRoom(), ServerVersion: version.Version, Logger: logger})
 	if err := engine.RestoreInto(ctx, rm); err != nil && !errors.Is(err, gameengine.ErrNoActive) {
 		logger.Warn("no se pudo retomar la partida en curso", "err", err)
 	}
@@ -175,6 +177,7 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		Addr: addr, Static: web.Dist(), Logger: logger,
 		Auth:       auth.NewService(store, logger),
 		Room:       rm,
+		Games:      inst,
 		ProbeNonce: nonce,
 		NetInfo:    func() any { return info.Load() },
 		OnListen:   onListen,

@@ -28,6 +28,12 @@ type Installer interface {
 	Install(ctx context.Context, repo, tag string, progress func(float64)) (*game.Package, error)
 }
 
+// AuthorChecker es opcional: si el Installer lo implementa, la sala pide
+// confirmación antes de instalar el primer juego de un autor (D-18).
+type AuthorChecker interface {
+	CheckAuthor(ctx context.Context, repo string) (owner string, isNew bool, err error)
+}
+
 // Engine crea partidas a partir de un juego instalado.
 type Engine interface {
 	// userIDs: playerID → userID, para guardar con la partida y poder retomarla.
@@ -302,7 +308,7 @@ func (r *Room) Handle(ctx context.Context, c *Client, data []byte) {
 	case "seat.leave":
 		r.leaveSeat(c)
 	case "admin.chooseGame":
-		r.chooseGame(c, m.Repo, m.Tag)
+		r.chooseGame(c, m.Repo, m.Tag, m.Confirm)
 	case "admin.setOptions":
 		r.setOptions(c, m.Options)
 	case "admin.start":
@@ -403,7 +409,7 @@ func contains(ss []string, s string) bool {
 
 // ── admin ─────────────────────────────────────────────────────
 
-func (r *Room) chooseGame(c *Client, repo, tag string) {
+func (r *Room) chooseGame(c *Client, repo, tag string, confirmNewAuthor bool) {
 	if r.phase != PhaseLobby && r.phase != PhaseResults {
 		r.sendErr(c, "wrong_phase", "primero terminá o cancelá la partida actual")
 		return
@@ -415,6 +421,20 @@ func (r *Room) chooseGame(c *Client, repo, tag string) {
 	if r.cfg.Installer == nil {
 		r.sendErr(c, "no_installer", "este host todavía no puede instalar juegos")
 		return
+	}
+	if ac, ok := r.cfg.Installer.(AuthorChecker); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		owner, isNew, err := ac.CheckAuthor(ctx, repo)
+		cancel()
+		if err != nil {
+			r.sendErr(c, "bad_repo", err.Error())
+			return
+		}
+		if isNew && !confirmNewAuthor {
+			r.send(c, errorMsg{T: "error", Code: "new_author", Author: owner,
+				Message: "es el primer juego de " + owner + " que se instala en este host: su código va a correr acá. ¿Confiás en este autor?"})
+			return
+		}
 	}
 	r.resetGame()
 	r.phase, r.progress = PhaseInstalling, 0
@@ -634,4 +654,12 @@ func (r *Room) Restore(pkg *game.Package, players []game.Player, userOf map[stri
 		r.phase = PhaseResults
 	}
 	return nil
+}
+
+// UsesGame dice si la sala tiene cargada esa versión del juego (eligiéndola,
+// configurándola o jugando), para no borrarla de abajo.
+func (r *Room) UsesGame(key, version string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pkg != nil && r.phase != PhaseLobby && r.pkg.Key() == key && r.pkg.Manifest.Version == version
 }

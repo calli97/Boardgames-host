@@ -99,7 +99,7 @@ func (e *Engine) NewMatch(ctx context.Context, pkg *game.Package, players []game
 	}
 	now := e.now()
 	m.row = db.Match{
-		GameID: pkg.Manifest.ID, GameVersion: pkg.Manifest.Version, Seed: hex.EncodeToString(seed[:]),
+		GameID: pkg.Key(), GameVersion: pkg.Manifest.Version, Seed: hex.EncodeToString(seed[:]),
 		RNGState: rs, Players: string(pj), UserIDs: string(uj), Options: string(oj),
 		State: string(state), Status: string(sj), Phase: phaseOf(m.status), CreatedAt: now, UpdatedAt: now,
 	}

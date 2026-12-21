@@ -60,6 +60,7 @@ type clientMsg struct {
 	Color   string            `json:"color"`
 	Repo    string            `json:"repo"`
 	Tag     string            `json:"tag"`
+	Confirm bool              `json:"confirmNewAuthor"`
 	Options game.OptionValues `json:"options"`
 	MoveID  string            `json:"moveId"`
 	Move    json.RawMessage   `json:"move"`
@@ -104,6 +105,7 @@ type errorMsg struct {
 	T       string `json:"t"` // error
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	Author  string `json:"author,omitempty"` // solo en new_author
 }
 
 type pongMsg struct {

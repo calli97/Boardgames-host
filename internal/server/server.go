@@ -39,6 +39,8 @@ type Config struct {
 	Room *room.Room
 	// NetInfo devuelve el estado del cartel de IP para /api/netinfo (solo admin).
 	NetInfo func() any
+	// Games: juegos instalados. Sirve /games/... y /api/admin/games.
+	Games Games
 	// OnListen se llama con la dirección real una vez abierto el puerto.
 	OnListen func(addr net.Addr)
 }
@@ -55,6 +57,11 @@ func New(cfg Config) http.Handler {
 
 	if cfg.ProbeNonce != "" {
 		r.Get(netcheck.ProbePath, netcheck.NonceHandler(cfg.ProbeNonce))
+	}
+
+	var inUse func(key, version string) bool
+	if cfg.Room != nil {
+		inUse = cfg.Room.UsesGame
 	}
 
 	r.Route("/api", func(r chi.Router) {
@@ -78,6 +85,10 @@ func New(cfg Config) http.Handler {
 					r.Get("/users", a.ListUsers)
 					r.Patch("/users/{id}", a.UpdateUser)
 					r.Delete("/users/{id}", a.DeleteUser)
+					if cfg.Games != nil {
+						r.Get("/games", listGames(cfg.Games, inUse))
+						r.Delete("/games/{id}", deleteGame(cfg.Games, inUse))
+					}
 				})
 				if cfg.NetInfo != nil {
 					r.With(auth.RequireRole(db.RoleAdmin)).Get("/netinfo", func(w http.ResponseWriter, _ *http.Request) {
@@ -99,8 +110,9 @@ func New(cfg Config) http.Handler {
 		})
 	}
 
-	// Próximo: /games/<id>/... (front de cada juego, con CSP estricta para el
-	// iframe sandbox).
+	if cfg.Games != nil {
+		r.Get("/games/{owner}/{repo}/{version}/*", serveGame(cfg.Games))
+	}
 
 	r.Handle("/*", http.FileServerFS(cfg.Static))
 	return r

@@ -198,3 +198,19 @@ type MatchMove struct {
 }
 
 func (MatchMove) TableName() string { return "match_moves" }
+
+// Game es un juego instalado.
+type Game struct {
+	ID            int64     `gorm:"column:id;primaryKey" json:"id"`
+	Owner         string    `gorm:"column:owner" json:"owner"`
+	Repo          string    `gorm:"column:repo" json:"repo"`
+	Tag           string    `gorm:"column:tag" json:"tag"`
+	Version       string    `gorm:"column:version" json:"version"`
+	SHA256        string    `gorm:"column:sha256" json:"sha256"`
+	Manifest      string    `gorm:"column:manifest" json:"-"`
+	Path          string    `gorm:"column:path" json:"-"`
+	InstalledAt   time.Time `gorm:"column:installed_at" json:"installedAt"`
+	TrustedAuthor bool      `gorm:"column:trusted_author" json:"trustedAuthor"`
+}
+
+func (Game) TableName() string { return "games" }

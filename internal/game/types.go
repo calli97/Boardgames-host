@@ -71,7 +71,23 @@ type MoveError struct {
 
 // Package es un juego instalado y listo para jugar.
 type Package struct {
-	Manifest Manifest
-	Logic    []byte // logic.js
-	Dir      string // carpeta con el contenido del paquete (front del juego)
+	Owner, Repo string // de GitHub, en minúsculas ("" en tests)
+	Tag         string
+	Manifest    Manifest
+	Logic       []byte // logic.js
+	Dir         string // carpeta con el contenido del paquete (front del juego)
+}
+
+// Key identifica el juego entre partidas guardadas: "owner/repo" si viene
+// de GitHub, si no el id del manifest.
+func (p *Package) Key() string {
+	if p.Owner != "" {
+		return p.Owner + "/" + p.Repo
+	}
+	return p.Manifest.ID
+}
+
+// ClientPath es la ruta HTTP base donde el host sirve el front del juego.
+func (p *Package) ClientPath() string {
+	return "/games/" + p.Owner + "/" + p.Repo + "/" + p.Manifest.Version + "/"
 }

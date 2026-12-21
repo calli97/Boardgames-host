@@ -399,3 +399,43 @@ func TestSlowClientIsKicked(t *testing.T) {
 	default:
 	}
 }
+
+type checkingInstaller struct {
+	fakeInstaller
+	known map[string]bool
+}
+
+func (c *checkingInstaller) CheckAuthor(_ context.Context, repo string) (string, bool, error) {
+	owner, _, _ := strings.Cut(repo, "/")
+	return owner, !c.known[owner], nil
+}
+
+func TestNewAuthorNeedsConfirm(t *testing.T) {
+	inst := &checkingInstaller{known: map[string]bool{"ana": true}}
+	r := New(Config{Installer: inst})
+	a := join(t, r, "1", "Nahuel", "admin")
+	a.drain()
+	a.do(r, `{"t":"admin.chooseGame","repo":"beto/juego"}`)
+	var got map[string]any
+	for _, m := range a.drain() {
+		if m["t"] == "error" {
+			got = m
+		}
+	}
+	if got == nil || got["code"] != "new_author" || got["author"] != "beto" {
+		t.Fatalf("quiero new_author de beto, llegó %v", got)
+	}
+	if r.State().Phase != PhaseLobby {
+		t.Fatal("sin confirmar no se instala")
+	}
+	a.do(r, `{"t":"admin.chooseGame","repo":"beto/juego","confirmNewAuthor":true}`)
+	waitPhase(t, r, PhaseConfiguring)
+	if !r.UsesGame("contador", "1.0.0") || r.UsesGame("contador", "2.0.0") {
+		t.Fatal("UsesGame")
+	}
+	// Autor conocido: sin pregunta.
+	r2 := New(Config{Installer: inst})
+	b := join(t, r2, "1", "Nahuel", "admin")
+	b.do(r2, `{"t":"admin.chooseGame","repo":"ana/juego"}`)
+	waitPhase(t, r2, PhaseConfiguring)
+}

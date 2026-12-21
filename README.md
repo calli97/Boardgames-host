@@ -153,11 +153,43 @@ en el host con [goja](https://github.com/dop251/goja), JavaScript en Go puro.
   rechaza, el generador vuelve atrás), así la semilla más la lista de jugadas
   reproducen la partida exacta.
 - Se guarda en la base (`matches`, `match_moves`) después de cada jugada
-  aceptada. Al reiniciar, `bgh start` retoma la partida en curso (cuando haya
-  instalador de juegos para cargar su `logic.js`).
+  aceptada. Al reiniciar, `bgh start` retoma la partida en curso con el
+  `logic.js` de la versión instalada.
 - La sala valida que el que mueve sea un jugador activo según `status`, y
   cada conexión recibe `view(state, suJugador)`; los espectadores,
   `view(state, null)`.
+
+### Instalar juegos (`internal/installer`)
+
+El admin elige un juego con `admin.chooseGame` poniendo `usuario/repo` o la URL
+de GitHub (también `.../releases/tag/v1.2.0`). El host:
+
+1. Pide el release a la API de GitHub (`latest` o el tag), sin login. Con la
+   variable `GITHUB_TOKEN` usa ese token y el límite de pedidos sube.
+2. Si esa versión ya está instalada, la usa sin bajar nada.
+3. Baja un `.zip` del release (prueba primero los que se llaman `*boardgame*`
+   o como el repo) con tope de 50 MB, y guarda su SHA-256.
+4. Lo descomprime con controles: nada de rutas absolutas, `..`, `\`, `C:`,
+   enlaces simbólicos ni archivos especiales; tope de 2000 archivos y 200 MB
+   descomprimidos, contando los bytes reales.
+5. Valida `boardgame.json` en la raíz (`hostApi` tiene que ser `"1"`), que
+   `logic` y `client` existan y que la versión coincida con el tag (sin `v`).
+6. Lo deja en `DATA/games/USUARIO/REPO/VERSION/` y lo anota en la tabla `games`.
+
+La sala avisa el progreso con `installProgress`. La primera vez que aparece un
+autor (un `usuario` de GitHub sin juegos instalados) responde el error
+`new_author` con `author`; el front pregunta y reintenta con
+`confirmNewAuthor: true`. Su código va a correr en este host.
+
+El front de cada juego se sirve en `/games/USUARIO/REPO/VERSION/...` con:
+
+- `Content-Security-Policy` con `sandbox allow-scripts` (origen opaco), recursos
+  solo de esa carpeta (se nombra el origen del host, porque `'self'` no anda
+  desde un origen opaco), `connect-src 'none'` y `frame-ancestors 'self'`.
+- `X-Content-Type-Options: nosniff`, sin listados de carpetas.
+
+API de admin: `GET /api/admin/games` (instalados, con `inUse`) y
+`DELETE /api/admin/games/{id}` (409 si una partida o la sala usa esa versión).
 
 ## Estructura
 
@@ -172,6 +204,7 @@ internal/netinfo/   cartel de IP y datos de /api/netinfo
 internal/room/      sala única: miembros, chat, asientos, fases, WebSocket
 internal/game/      manifest de juegos y tipos comunes del protocolo
 internal/gameengine/ reglas con goja, partidas guardadas y retomables
+internal/installer/ juegos desde GitHub Releases, zip seguro, /games
 internal/version/   versión del binario y del protocolo (hostApi)
 web/                front embebido (por ahora un index.html de muestra)
 ```
@@ -180,5 +213,4 @@ web/                front embebido (por ahora un index.html de muestra)
 
 - Cartel de IP en el panel admin con botón copiar y QR.
 - Panel admin en el front (la API ya está).
-- Instalar juegos desde GitHub (la sala ya tiene el paso "installing").
 - Respaldo con servicios públicos de port check y heurística de traceroute.
