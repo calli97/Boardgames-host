@@ -102,8 +102,8 @@ func New(o Options) (*Manager, error) {
 		DefaultServerName:  o.Names[0],
 		FallbackServerName: o.Names[0],
 		Storage:            &certmagic.FileStorage{Path: filepath.Join(o.DataDir, "certs")},
-		Logger:  zap.NewNop(),
-		OnEvent: m.onEvent,
+		Logger:             zap.NewNop(),
+		OnEvent:            m.onEvent,
 	})
 	profile := ""
 	for _, n := range o.Names {
