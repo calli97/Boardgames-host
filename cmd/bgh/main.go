@@ -22,6 +22,7 @@ import (
 	"github.com/calli97/Boardgames-host/internal/db"
 	"github.com/calli97/Boardgames-host/internal/netcheck"
 	"github.com/calli97/Boardgames-host/internal/netinfo"
+	"github.com/calli97/Boardgames-host/internal/room"
 	"github.com/calli97/Boardgames-host/internal/server"
 	"github.com/calli97/Boardgames-host/internal/version"
 	"github.com/calli97/Boardgames-host/web"
@@ -163,7 +164,9 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	}
 	return server.Run(ctx, server.Config{
 		Addr: addr, Static: web.Dist(), Logger: logger,
-		Auth:       auth.NewService(store, logger),
+		Auth: auth.NewService(store, logger),
+		// Instalador de juegos y motor de partidas: próximos pasos.
+		Room:       room.New(room.Config{ServerVersion: version.Version, Logger: logger}),
 		ProbeNonce: nonce,
 		NetInfo:    func() any { return info.Load() },
 		OnListen:   onListen,

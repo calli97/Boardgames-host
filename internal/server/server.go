@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -18,6 +19,7 @@ import (
 	"github.com/calli97/Boardgames-host/internal/auth"
 	"github.com/calli97/Boardgames-host/internal/db"
 	"github.com/calli97/Boardgames-host/internal/netcheck"
+	"github.com/calli97/Boardgames-host/internal/room"
 	"github.com/calli97/Boardgames-host/internal/version"
 )
 
@@ -33,6 +35,8 @@ type Config struct {
 	// Auth: login, sesiones y roles. Sin Auth no se montan las rutas que
 	// necesitan usuario (/api/auth, /api/me, /api/netinfo).
 	Auth *auth.Service
+	// Room es la sala; se atiende por WebSocket en /ws (requiere sesión).
+	Room *room.Room
 	// NetInfo devuelve el estado del cartel de IP para /api/netinfo (solo admin).
 	NetInfo func() any
 	// OnListen se llama con la dirección real una vez abierto el puerto.
@@ -87,8 +91,16 @@ func New(cfg Config) http.Handler {
 		})
 	})
 
-	// Próximos pasos: /ws (lobby y partida), /games/<id>/... (front de cada
-	// juego, servido con CSP estricta para el iframe sandbox).
+	if cfg.Auth != nil && cfg.Room != nil {
+		rm := cfg.Room
+		r.With(cfg.Auth.Middleware, auth.RequireLogin).Get("/ws", func(w http.ResponseWriter, req *http.Request) {
+			u := auth.UserFrom(req.Context())
+			rm.ServeWS(w, req, room.User{ID: strconv.FormatInt(u.ID, 10), Name: u.DisplayName, Role: u.Role})
+		})
+	}
+
+	// Próximo: /games/<id>/... (front de cada juego, con CSP estricta para el
+	// iframe sandbox).
 
 	r.Handle("/*", http.FileServerFS(cfg.Static))
 	return r

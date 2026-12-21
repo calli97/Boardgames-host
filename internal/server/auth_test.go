@@ -13,6 +13,7 @@ import (
 
 	"github.com/calli97/Boardgames-host/internal/auth"
 	"github.com/calli97/Boardgames-host/internal/db"
+	"github.com/calli97/Boardgames-host/internal/room"
 )
 
 func init() {
@@ -38,6 +39,7 @@ func authServer(t *testing.T) (*httptest.Server, *auth.Service) {
 	srv := httptest.NewServer(New(Config{
 		Static:  fstest.MapFS{"index.html": {Data: []byte("x")}},
 		Auth:    svc,
+		Room:    room.New(room.Config{ServerVersion: "test"}),
 		NetInfo: func() any { return map[string]int{"port": 8080} },
 	}))
 	t.Cleanup(srv.Close)

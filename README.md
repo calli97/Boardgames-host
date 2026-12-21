@@ -115,6 +115,27 @@ El probe solo se conecta a la IP de quien pregunta (no sirve para escanear a
 terceros), tiene un límite de un pedido cada 2 segundos por IP y puede exigir
 un token.
 
+### Sala por WebSocket (`/ws`)
+
+Una sola sala por host (D-16). El front abre un WebSocket por pestaña en
+`/ws` (hace falta sesión; un `Origin` distinto del host se rechaza con 403).
+Los mensajes son JSON con un campo `t` y están definidos en
+`boardgame-sdk/packages/protocol/src/ws.ts`.
+
+- Fases: `lobby → installing → configuring → playing → results`, y
+  `admin.abort` vuelve al lobby desde cualquiera.
+- Miembros con estado online; un usuario puede tener varias pestañas. Si se
+  corta y vuelve, recupera su asiento y recibe el estado de la partida.
+- Chat: hasta 500 caracteres, 5 mensajes de ráfaga y uno por segundo después;
+  los que llegan reciben los últimos 50.
+- Asientos (`seat.take` con color opcional, `seat.leave`) mientras se
+  configura; colores y opciones se validan contra el manifest del juego.
+- Al empezar, los asientos se renumeran 0..n-1 y los jugadores son `p1..pn`.
+  Cada conexión recibe solo su vista (`match.state`); los espectadores, la
+  vista pública.
+- Cada conexión tiene su cola de envío: un cliente lento se desconecta en vez
+  de frenar a los demás. Ping cada 30 s y timeouts de escritura.
+
 ## Estructura
 
 ```
@@ -125,6 +146,8 @@ internal/db/        SQLite + GORM, migraciones goose embebidas
 internal/config/    config.toml
 internal/netcheck/  diagnóstico de red y probe
 internal/netinfo/   cartel de IP y datos de /api/netinfo
+internal/room/      sala única: miembros, chat, asientos, fases, WebSocket
+internal/game/      manifest de juegos y tipos comunes del protocolo
 internal/version/   versión del binario y del protocolo (hostApi)
 web/                front embebido (por ahora un index.html de muestra)
 ```
@@ -133,6 +156,6 @@ web/                front embebido (por ahora un index.html de muestra)
 
 - Cartel de IP en el panel admin con botón copiar y QR.
 - Panel admin en el front (la API ya está).
-- WebSocket del lobby y de la partida.
+- Instalar juegos desde GitHub (la sala ya tiene el paso "installing").
 - Ejecución de la lógica de juegos con goja.
 - Respaldo con servicios públicos de port check y heurística de traceroute.
