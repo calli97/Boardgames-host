@@ -19,6 +19,8 @@ type Config struct {
 	DataDir    string `toml:"data_dir"`              // base, juegos, logs
 	ProbeURL   string `toml:"probe_url,omitempty"`   // `bgh probe` para la prueba de alcanzabilidad
 	ProbeToken string `toml:"probe_token,omitempty"` // token de ese probe
+	Relay      string `toml:"relay,omitempty"`       // host:puerto del túnel de un `bgh relay` (D-17)
+	RelayToken string `toml:"relay_token,omitempty"` // token compartido con ese relay
 }
 
 const appDir = "boardgames-host"

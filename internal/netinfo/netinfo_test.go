@@ -108,3 +108,16 @@ func TestLocalURLs(t *testing.T) {
 		t.Errorf("sin LAN: %v", got)
 	}
 }
+
+func TestBannerRelay(t *testing.T) {
+	in := Info{Port: 8080, Local: []string{"http://192.168.0.10:8080"}, Disabled: true,
+		Relay: &Relay{Addr: "vps.ejemplo.com:7000", URL: "http://vps.ejemplo.com:8080", Connected: true}}
+	b := in.Banner("v1", "ana")
+	if !strings.Contains(b, "Relay:    http://vps.ejemplo.com:8080  ✔ por el relay") {
+		t.Errorf("cartel:\n%s", b)
+	}
+	in.Relay = &Relay{Addr: "vps.ejemplo.com:7000", Error: "el token del relay no coincide"}
+	if b := in.Banner("v1", "ana"); !strings.Contains(b, "✘ el token del relay no coincide") {
+		t.Errorf("cartel:\n%s", b)
+	}
+}

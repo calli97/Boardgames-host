@@ -54,6 +54,15 @@ type Info struct {
 	CheckedAt  time.Time        `json:"checkedAt,omitzero"`
 	Pending    bool             `json:"pending,omitempty"`  // netcheck todavía corriendo
 	Disabled   bool             `json:"disabled,omitempty"` // --no-netcheck
+	Relay      *Relay           `json:"relay,omitempty"`    // modo relay (D-17)
+}
+
+// Relay es el estado de la conexión con un `bgh relay`.
+type Relay struct {
+	Addr      string `json:"addr"`          // host:puerto del túnel
+	URL       string `json:"url,omitempty"` // URL pública para los jugadores
+	Connected bool   `json:"connected"`
+	Error     string `json:"error,omitempty"`
 }
 
 // HostURL arma http://host:port, con corchetes para IPv6.
@@ -148,6 +157,16 @@ func (in Info) Banner(version, admin string) string {
 		}
 		if in.IPv6 != nil {
 			lines = append(lines, fmt.Sprintf("%-9s %s  %s", "IPv6:", in.IPv6.URL, in.IPv6.Status.Mark()))
+		}
+	}
+	if r := in.Relay; r != nil {
+		switch {
+		case r.Connected:
+			lines = append(lines, fmt.Sprintf("%-9s %s  ✔ por el relay", "Relay:", r.URL))
+		case r.Error != "":
+			lines = append(lines, fmt.Sprintf("%-9s %s  ✘ %s", "Relay:", r.Addr, r.Error))
+		default:
+			lines = append(lines, fmt.Sprintf("%-9s %s  conectando…", "Relay:", r.Addr))
 		}
 	}
 	if admin != "" {

@@ -53,6 +53,7 @@ export interface NetInfo {
   checkedAt?: string;
   pending?: boolean;
   disabled?: boolean;
+  relay?: { addr: string; url?: string; connected: boolean; error?: string };
 }
 
 export class ApiError extends Error {

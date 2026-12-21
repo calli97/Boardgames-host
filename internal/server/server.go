@@ -43,6 +43,9 @@ type Config struct {
 	Games Games
 	// OnListen se llama con la dirección real una vez abierto el puerto.
 	OnListen func(addr net.Addr)
+	// Extra son otros listeners atendidos por el mismo servidor, p. ej. las
+	// conexiones que llegan por el túnel del relay (D-17).
+	Extra []net.Listener
 }
 
 // New devuelve el handler raíz del host.
@@ -136,6 +139,13 @@ func Serve(ctx context.Context, ln net.Listener, cfg Config) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+	for _, l := range cfg.Extra {
+		go func() {
+			if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) && cfg.Logger != nil {
+				cfg.Logger.Warn("listener extra cerrado", "addr", l.Addr(), "err", err)
+			}
+		}()
+	}
 	if cfg.OnListen != nil {
 		cfg.OnListen(ln.Addr())
 	}

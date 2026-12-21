@@ -24,6 +24,7 @@ import (
 	"github.com/calli97/Boardgames-host/internal/installer"
 	"github.com/calli97/Boardgames-host/internal/netcheck"
 	"github.com/calli97/Boardgames-host/internal/netinfo"
+	"github.com/calli97/Boardgames-host/internal/relay"
 	"github.com/calli97/Boardgames-host/internal/room"
 	"github.com/calli97/Boardgames-host/internal/server"
 	"github.com/calli97/Boardgames-host/internal/version"
@@ -36,6 +37,7 @@ Uso:
   bgh init      [--admin U --password-stdin] [--addr :8080] [--force]
                                         configuración inicial: admin, contraseña, puerto
   bgh start     [--addr :8080] [--probe URL] [--token X] [--no-netcheck]
+                [--relay host:7000 --relay-token X]
                                         levanta el host (front + API en un puerto)
                                         y muestra el cartel con las URLs para entrar
   bgh admin reset-password <usuario> [--password-stdin]
@@ -44,6 +46,9 @@ Uso:
                                         diagnostica IPv4 pública / CGNAT / IPv6 y el puerto
   bgh probe     [--listen :7070] [--token X]
                                         corre el servicio de prueba de puerto (en una VPS)
+  bgh relay     [--listen :8080] [--tunnel :7000] --token X [--public-url URL]
+                                        corre el relay en una máquina con IP pública,
+                                        para hostear detrás de CGNAT
   bgh validate  <carpeta o .zip>        revisa un juego como al instalarlo y carga su
                                         logic.js en goja (para autores de juegos)
   bgh service install|uninstall|status [--system]
@@ -58,6 +63,7 @@ Opciones comunes de init, start y admin:
 Variables de entorno:
   BGH_CONFIG, BGH_DATA                  rutas de config y datos
   BGH_PROBE_URL, BGH_PROBE_TOKEN        valores por defecto de --probe y --token
+  BGH_RELAY, BGH_RELAY_TOKEN            valores por defecto de --relay y --relay-token
 `
 
 func main() {
@@ -88,6 +94,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return cmdProbe(ctx, args[1:], stderr)
 	case "validate":
 		return cmdValidate(args[1:], stdout, stderr)
+	case "relay":
+		return cmdRelay(ctx, args[1:], stdout, stderr)
 	case "service":
 		return cmdService(args[1:], stdout, stderr, defaultServiceEnv)
 	case "version", "--version", "-v":
@@ -116,12 +124,24 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	probeFlag := fs.String("probe", "", "URL de un `bgh probe` para probar si se llega desde internet (default $BGH_PROBE_URL o el del config)")
 	tokenFlag := fs.String("token", "", "token del probe, si lo pide (default $BGH_PROBE_TOKEN o el del config)")
 	noNetcheck := fs.Bool("no-netcheck", false, "no diagnosticar la red al arrancar")
+	relayFlag := fs.String("relay", "", "host:puerto del túnel de un `bgh relay`, para jugar detrás de CGNAT (default $BGH_RELAY o el del config)")
+	relayTokenFlag := fs.String("relay-token", "", "token compartido con el relay (default $BGH_RELAY_TOKEN o el del config)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	_, cfg, _, err := pf.load()
 	if err != nil {
 		return err
+	}
+	relayAddr := firstNonEmpty(*relayFlag, os.Getenv("BGH_RELAY"), cfg.Relay)
+	relayToken := firstNonEmpty(*relayTokenFlag, os.Getenv("BGH_RELAY_TOKEN"), cfg.RelayToken)
+	if relayAddr != "" {
+		if _, _, err := net.SplitHostPort(relayAddr); err != nil {
+			return fmt.Errorf("--relay tiene que ser host:puerto (p. ej. mi-vps.com:7000): %w", err)
+		}
+		if len(relayToken) < relay.MinTokenLen {
+			return fmt.Errorf("con --relay hace falta --relay-token (el mismo del relay, mínimo %d caracteres)", relay.MinTokenLen)
+		}
 	}
 	addr := firstNonEmpty(*addrFlag, cfg.Addr, ":8080")
 	probe := firstNonEmpty(*probeFlag, os.Getenv("BGH_PROBE_URL"), cfg.ProbeURL)
@@ -162,13 +182,51 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	var info atomic.Pointer[netinfo.Info]
 	info.Store(&netinfo.Info{Pending: !*noNetcheck, Disabled: *noNetcheck})
 
+	// Modo relay (D-17): conexión saliente al relay; los jugadores llegan
+	// por el túnel al mismo servidor HTTP.
+	var relayInfo atomic.Pointer[netinfo.Relay]
+	var extra []net.Listener
+	var rc *relay.Client
+	if relayAddr != "" {
+		relayInfo.Store(&netinfo.Relay{Addr: relayAddr})
+		var lastURL atomic.Value
+		rc = &relay.Client{Addr: relayAddr, Token: relayToken, Logger: logger,
+			OnState: func(url string, err error) {
+				r := &netinfo.Relay{Addr: relayAddr, URL: url, Connected: url != ""}
+				if err != nil {
+					r.Error = err.Error()
+				}
+				relayInfo.Store(r)
+				if url != "" && lastURL.Swap(url) != url {
+					// Primera conexión (o URL nueva): el cartel con la URL del relay.
+					in := *info.Load()
+					in.Relay = r
+					fmt.Fprint(stdout, in.Banner(version.Version, admin.Username))
+				}
+			}}
+		extra = append(extra, rc.Listener())
+	}
+	currentInfo := func() any {
+		in := *info.Load()
+		in.Relay = relayInfo.Load()
+		return &in
+	}
+
 	onListen := func(a net.Addr) {
 		bindHost, _, _ := net.SplitHostPort(addr)
 		port := a.(*net.TCPAddr).Port
 		local, _ := netcheck.LocalAddrs()
 		first := &netinfo.Info{Port: port, Local: netinfo.LocalURLs(bindHost, port, local), Pending: !*noNetcheck, Disabled: *noNetcheck}
 		info.Store(first)
+		if rc != nil {
+			go func() {
+				if err := rc.Run(ctx); err != nil {
+					logger.Error("relay: no se pudo conectar; el host sigue andando solo en la red local", "err", err)
+				}
+			}()
+		}
 		if *noNetcheck {
+			first.Relay = relayInfo.Load()
 			fmt.Fprint(stdout, first.Banner(version.Version, admin.Username))
 			return
 		}
@@ -179,6 +237,7 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			}
 			in := netinfo.FromReport(rep, bindHost, port)
 			info.Store(&in)
+			in.Relay = relayInfo.Load()
 			fmt.Fprint(stdout, in.Banner(version.Version, admin.Username))
 		}()
 	}
@@ -188,8 +247,9 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		Room:       rm,
 		Games:      inst,
 		ProbeNonce: nonce,
-		NetInfo:    func() any { return info.Load() },
+		NetInfo:    currentInfo,
 		OnListen:   onListen,
+		Extra:      extra,
 	})
 }
 

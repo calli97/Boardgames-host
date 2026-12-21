@@ -25,9 +25,17 @@ function useLoad<T>(path: string, pick: (d: any) => T, every?: number) {
 
 const statusText: Record<string, string> = { alcanzable: "✔ alcanzable", "no-alcanzable": "✘ no alcanzable", "sin-probar": "? sin probar" };
 
+/** La URL pública que anda (relay o IP alcanzable), si hay. */
+export function publicURL(n: NetInfo): string | null {
+  if (n.relay?.connected && n.relay.url) return n.relay.url;
+  for (const e of [n.ipv4, n.ipv6]) if (e && e.status === "alcanzable") return e.url;
+  return null;
+}
+
 /** El link para pasarle a los amigos: la URL pública que ande, o la local. */
 export function bestURL(n: NetInfo): string | null {
-  for (const e of [n.ipv4, n.ipv6]) if (e && e.status === "alcanzable") return e.url;
+  const p = publicURL(n);
+  if (p) return p;
   return n.ipv4?.url ?? n.ipv6?.url ?? n.local[0] ?? null;
 }
 
@@ -42,6 +50,21 @@ export function NetInfoBanner() {
       {n.disabled && <p className="muted">El chequeo de red está apagado (--no-netcheck).</p>}
       <div className="netinfo">
         <div className="stack">
+          {n.relay && (
+            <div className="endpoint">
+              {n.relay.connected && n.relay.url ? (
+                <>
+                  <code>{n.relay.url}</code> <span className="st alcanzable">✔ por el relay</span>
+                  <CopyButton text={n.relay.url} />
+                </>
+              ) : (
+                <>
+                  <code>{n.relay.addr}</code>{" "}
+                  <span className="st no-alcanzable">{n.relay.error ? "✘ relay: " + n.relay.error : "conectando con el relay…"}</span>
+                </>
+              )}
+            </div>
+          )}
           {[n.ipv4, n.ipv6].map((e, i) =>
             e ? (
               <div key={i} className="endpoint">
@@ -66,6 +89,10 @@ export function NetInfoBanner() {
 export function Invites() {
   const { data, error, reload, setError } = useLoad<Invite[]>("/admin/invites", (d) => d.invites);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
+  const { data: net } = useLoad<NetInfo>("/netinfo", (d) => d);
+  // Si el admin entra por la red local, el link de afuera es el del relay o la IP pública.
+  const outside = net && created ? publicURL(net) : null;
+  const outsideURL = outside && created && !created.url.startsWith(outside) ? outside.replace(/\/$/, "") + created.path : null;
   const [hours, setHours] = useState(24);
   const [uses, setUses] = useState(5);
   return (
@@ -105,7 +132,16 @@ export function Invites() {
             <code className="break">{created.url}</code>
             <CopyButton text={created.url} />
           </div>
-          <QR text={created.url} />
+          {outsideURL && (
+            <>
+              <p className="small">Para quien entra desde afuera:</p>
+              <div className="row wrap">
+                <code className="break">{outsideURL}</code>
+                <CopyButton text={outsideURL} />
+              </div>
+            </>
+          )}
+          <QR text={outsideURL ?? created.url} />
           <p className="muted small">Vence {fmtDate(created.invite.expiresAt)} · {created.invite.maxUses} usos.</p>
         </div>
       )}

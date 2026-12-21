@@ -158,6 +158,38 @@ El probe solo se conecta a la IP de quien pregunta (no sirve para escanear a
 terceros), tiene un límite de un pedido cada 2 segundos por IP y puede exigir
 un token.
 
+### Modo relay (detrás de CGNAT)
+
+Si tu conexión no tiene IPv4 pública (CGNAT) y nadie llega por IPv6, el host
+puede salir por un relay en una máquina con IP pública (una VPS barata):
+
+```bash
+# en la VPS
+bgh relay --listen :80 --tunnel :7000 --token UN_TOKEN_LARGO
+# en tu casa
+bgh start --relay mi-vps.com:7000 --relay-token UN_TOKEN_LARGO
+```
+
+El host abre una conexión saliente al relay (TLS 1.3 + yamux), así que no
+hay que abrir puertos en el router. Los jugadores entran a la URL del relay
+y cada conexión pasa por el túnel (HTTP y WebSocket). Detalles:
+
+- **Autenticación mutua con el token, sin mandarlo:** cada lado demuestra que
+  lo tiene con un HMAC atado a la sesión TLS (channel binding). Un
+  intermediario no puede hacerse pasar por ninguno de los dos.
+- **IP real del jugador:** el relay la manda al principio de cada stream del
+  túnel y el host la usa como dirección de la conexión (para el límite de
+  intentos de login). No es un header HTTP, así que no se puede falsear.
+- **Reconexión** con backoff (1 s a 30 s) y keepalive cada 15 s. Si el host
+  no está conectado, el relay espera 5 s y responde una página 503.
+- `--public-url` en el relay si tiene dominio; si no, la URL se arma con el
+  nombre del relay y su puerto. El cartel y el panel del admin muestran esa
+  URL, y los links de invitación usan esa dirección para la gente de afuera.
+- También en el config: `relay = "mi-vps.com:7000"` y `relay_token = "..."`,
+  o `BGH_RELAY` y `BGH_RELAY_TOKEN`.
+
+Entre el jugador y el relay el tráfico va por HTTP hasta que se active HTTPS.
+
 ### Sala por WebSocket (`/ws`)
 
 Una sola sala por host (D-16). El front abre un WebSocket por pestaña en
@@ -281,7 +313,7 @@ cambia la URL base de la API de GitHub.
 ## Estructura
 
 ```
-cmd/bgh/            subcomandos (init, start, admin, netcheck, probe, service, validate, version)
+cmd/bgh/            subcomandos (init, start, admin, netcheck, probe, relay, service, validate, version)
 internal/server/    router chi, API, front embebido
 internal/auth/      contraseñas argon2id, sesiones, límite de intentos, roles
 internal/db/        SQLite + GORM, migraciones goose embebidas
@@ -294,6 +326,7 @@ internal/gameengine/ reglas con goja, partidas guardadas y retomables
 internal/installer/ juegos desde GitHub Releases, zip seguro, /games
 internal/version/   versión del binario y del protocolo (hostApi)
 internal/service/   unidad de systemd para `bgh service`
+internal/relay/     modo relay: túnel TLS + yamux, `bgh relay`
 web/                front en React (Vite); web/dist queda embebido en el binario
 scripts/            build.sh, build-web.sh, sync-protocol.sh, test-install.sh
 install.sh          instalador desde GitHub Releases
