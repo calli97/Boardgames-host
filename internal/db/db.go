@@ -28,6 +28,7 @@ const FileName = "boardgames.db"
 const (
 	RoleAdmin  = "admin"
 	RolePlayer = "player"
+	RoleGuest  = "guest" // entró con un link de invitación, sin contraseña (D-09)
 )
 
 // User es un usuario del host.
@@ -54,7 +55,7 @@ type Session struct {
 
 func (Session) TableName() string { return "sessions" }
 
-// Invite es un link de invitación (D-09); todavía sin endpoints.
+// Invite es un link de invitación (D-09); solo se guarda el SHA-256 del token.
 type Invite struct {
 	TokenHash string     `gorm:"column:token_hash;primaryKey"`
 	CreatedBy *int64     `gorm:"column:created_by"`
@@ -83,8 +84,20 @@ func Open(ctx context.Context, dataDir string) (*gorm.DB, error) {
 	return OpenFile(ctx, filepath.Join(dataDir, FileName))
 }
 
-// OpenFile abre una base en path (":memory:" sirve para tests) y migra.
+// OpenFile abre una base en path y migra.
 func OpenFile(ctx context.Context, path string) (*gorm.DB, error) {
+	g, err := openNoMigrate(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := Migrate(ctx, g); err != nil {
+		_ = Close(g)
+		return nil, err
+	}
+	return g, nil
+}
+
+func openNoMigrate(path string) (*gorm.DB, error) {
 	dsn := path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	g, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		Logger:  logger.Discard,
@@ -97,32 +110,45 @@ func OpenFile(ctx context.Context, path string) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	sqlDB.SetMaxOpenConns(1) // SQLite: un escritor; evita "database is locked"
-	if err := Migrate(ctx, g); err != nil {
-		_ = sqlDB.Close()
-		return nil, err
-	}
+	sqlDB.SetMaxOpenConns(1) // SQLite: un escritor; también hace falta para el PRAGMA de las migraciones
 	return g, nil
 }
 
 // Migrate aplica las migraciones embebidas que falten.
 func Migrate(ctx context.Context, g *gorm.DB) error {
-	sqlDB, err := g.DB()
+	p, err := provider(g)
 	if err != nil {
 		return err
-	}
-	sub, err := fs.Sub(migrationsFS, "migrations")
-	if err != nil {
-		return err
-	}
-	p, err := goose.NewProvider(goose.DialectSQLite3, sqlDB, sub)
-	if err != nil {
-		return fmt.Errorf("migraciones: %w", err)
 	}
 	if _, err := p.Up(ctx); err != nil {
 		return fmt.Errorf("migraciones: %w", err)
 	}
 	return nil
+}
+
+func migrateTo(ctx context.Context, g *gorm.DB, version int64) error {
+	p, err := provider(g)
+	if err != nil {
+		return err
+	}
+	_, err = p.UpTo(ctx, version)
+	return err
+}
+
+func provider(g *gorm.DB) (*goose.Provider, error) {
+	sqlDB, err := g.DB()
+	if err != nil {
+		return nil, err
+	}
+	sub, err := fs.Sub(migrationsFS, "migrations")
+	if err != nil {
+		return nil, err
+	}
+	p, err := goose.NewProvider(goose.DialectSQLite3, sqlDB, sub)
+	if err != nil {
+		return nil, fmt.Errorf("migraciones: %w", err)
+	}
+	return p, nil
 }
 
 // Close cierra la conexión.

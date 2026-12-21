@@ -59,12 +59,25 @@ solas al arrancar; GORM se usa solo para las consultas.
 | `POST /api/auth/logout` | Cierra la sesión (204). |
 | `GET /api/me` | Usuario logueado, o 401. |
 | `GET /api/netinfo` | Datos del cartel de IP. Solo admin (401/403). |
+| `POST /api/join/{token}` `{"nickname"}` | Entra con un link de invitación: crea un usuario invitado y abre sesión. |
+| `POST /api/admin/invites` `{"ttlHours","maxUses"}` | Crea un link `/join/<token>` (el token se muestra una sola vez). |
+| `GET /api/admin/invites`, `DELETE /api/admin/invites/{id}` | Lista y revoca invitaciones. |
+| `POST/GET /api/admin/users` | Crea (`username`, `password`, `role`) y lista usuarios. |
+| `PATCH /api/admin/users/{id}` | `disabled`, `role`, `password`, `displayName`. |
+| `DELETE /api/admin/users/{id}` | Borra un usuario. |
 
 - El token es aleatorio (32 bytes); en la base solo queda su SHA-256.
 - Usuario inexistente, contraseña mala o usuario desactivado dan el mismo
   error y tardan lo mismo.
 - Después de 5 intentos fallidos en 5 minutos desde una IP, responde 429 con
-  `Retry-After`. Se usa la IP real de la conexión, no `X-Forwarded-For`.
+  `Retry-After`. Se usa la IP real de la conexión, no `X-Forwarded-For`. Lo
+  mismo para links de invitación inválidos.
+- Invitados (D-09): rol `guest`, sin contraseña, con un apodo único (no puede
+  repetir el de nadie, real o invitado). Su username interno es
+  `guest:<aleatorio>`, que no choca con usuarios reales porque esos no aceptan
+  `:`. La invitación vence por tiempo o por usos.
+- Siempre queda al menos un admin activo; el admin no puede desactivarse ni
+  borrarse a sí mismo. Desactivar o cambiar la contraseña cierra las sesiones.
 
 ### Cartel de IP (`bgh start`)
 
@@ -119,8 +132,7 @@ web/                front embebido (por ahora un index.html de muestra)
 ## Pendiente
 
 - Cartel de IP en el panel admin con botón copiar y QR.
-- Panel admin: crear, desactivar y borrar usuarios.
-- Links de invitación (la tabla ya existe, faltan los endpoints).
+- Panel admin en el front (la API ya está).
 - WebSocket del lobby y de la partida.
 - Ejecución de la lógica de juegos con goja.
 - Respaldo con servicios públicos de port check y heurística de traceroute.

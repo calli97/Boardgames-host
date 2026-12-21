@@ -56,3 +56,48 @@ func TestOpenMigratesAndReopens(t *testing.T) {
 	}
 	defer Close(g2)
 }
+
+func TestMigrationGuestsKeepsData(t *testing.T) {
+	// Base en la versión 1 con un usuario y una sesión; al migrar a la 2 no
+	// se pierde nada (en especial, la sesión no se borra en cascada).
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v1.db")
+	g, err := openNoMigrate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateTo(ctx, g, 1); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := g.Exec(`INSERT INTO users (username, display_name, password_hash, role, created_at) VALUES ('nahuel', '', 'h', 'admin', ?)`, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Exec(`INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES ('t', 1, ?, ?, ?)`, now, now, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	var u User
+	if err := g.First(&u, 1).Error; err != nil || u.DisplayName != "nahuel" {
+		t.Fatalf("usuario migrado: %+v %v", u, err)
+	}
+	var n int64
+	g.Model(&Session{}).Count(&n)
+	if n != 1 {
+		t.Fatalf("sesiones después de migrar: %d", n)
+	}
+	if err := g.Create(&User{Username: "guest:1", DisplayName: "Pepe", Role: RoleGuest, CreatedAt: now}).Error; err != nil {
+		t.Fatalf("rol guest: %v", err)
+	}
+	if err := g.Create(&User{Username: "guest:2", DisplayName: "pepe", Role: RoleGuest, CreatedAt: now}).Error; err == nil {
+		t.Fatal("display_name repetido debería fallar")
+	}
+	var fk int
+	g.Raw("PRAGMA foreign_keys").Scan(&fk)
+	if fk != 1 {
+		t.Fatal("las foreign keys tienen que quedar activas")
+	}
+	Close(g)
+}

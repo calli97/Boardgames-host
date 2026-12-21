@@ -66,7 +66,9 @@ func (s *Store) CreateUser(ctx context.Context, username, password, role string)
 	if len(password) < MinPasswordLen {
 		return nil, ErrWeakPassword
 	}
-	if _, err := s.FindUser(ctx, username); err == nil {
+	if taken, err := s.displayNameTaken(s.DB.WithContext(ctx), username); err != nil {
+		return nil, err
+	} else if taken {
 		return nil, ErrUserExists
 	}
 	h, err := HashPassword(password)

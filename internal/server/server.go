@@ -64,6 +64,17 @@ func New(cfg Config) http.Handler {
 				r.Post("/auth/login", a.Login)
 				r.Post("/auth/logout", a.Logout)
 				r.With(auth.RequireLogin).Get("/me", a.Me)
+				r.Post("/join/{token}", a.Join)
+				r.Route("/admin", func(r chi.Router) {
+					r.Use(auth.RequireRole(db.RoleAdmin))
+					r.Post("/invites", a.CreateInvite)
+					r.Get("/invites", a.ListInvites)
+					r.Delete("/invites/{id}", a.RevokeInvite)
+					r.Post("/users", a.CreateUser)
+					r.Get("/users", a.ListUsers)
+					r.Patch("/users/{id}", a.UpdateUser)
+					r.Delete("/users/{id}", a.DeleteUser)
+				})
 				if cfg.NetInfo != nil {
 					r.With(auth.RequireRole(db.RoleAdmin)).Get("/netinfo", func(w http.ResponseWriter, _ *http.Request) {
 						writeJSON(w, http.StatusOK, cfg.NetInfo())
