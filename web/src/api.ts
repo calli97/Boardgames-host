@@ -100,3 +100,14 @@ export async function getMe(): Promise<User | null> {
     throw e;
   }
 }
+
+/** Entra de nuevo como el invitado dueño del código. */
+export async function returnAs(code: string): Promise<User> {
+  return (await api<{ user: User }>("POST", "/return", { code })).user;
+}
+
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+}

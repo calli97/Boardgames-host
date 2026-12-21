@@ -16,7 +16,16 @@ func TestLoadSave(t *testing.T) {
 	if err != nil || found || c.Addr != ":8080" || c.DataDir != filepath.Join(dir, "data", "boardgames-host") {
 		t.Fatalf("defaults: %+v %v %v", c, found, err)
 	}
-	c.Addr, c.ProbeURL = ":9090", "http://vps:7070"
+	// Todos los campos tienen que sobrevivir a guardar y leer.
+	off := false
+	c = Config{Addr: ":9090", DataDir: c.DataDir, ProbeURL: "http://vps:7070", ProbeToken: "p",
+		Relay: "vps:7000", RelayToken: "r", HTTPS: &off, HTTPSAddr: ":9443",
+		HTTPSNames: []string{"1.2.3.4"}, ACMECA: "https://ca", ACMEEmail: "a@b.c"}
+	for v, i := reflect.ValueOf(c), 0; i < v.NumField(); i++ {
+		if v.Field(i).IsZero() {
+			t.Fatalf("falta %s en este test", v.Type().Field(i).Name)
+		}
+	}
 	if err := Save(p, c); err != nil {
 		t.Fatal(err)
 	}

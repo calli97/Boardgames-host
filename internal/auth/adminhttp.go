@@ -151,7 +151,13 @@ func (s *Service) Join(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, r, tok, exp)
 	s.Logger.Info("invitado entró", "ip", ip, "nick", u.DisplayName)
-	writeJSON(w, http.StatusCreated, map[string]any{"user": u})
+	out := map[string]any{"user": u}
+	if code, err := s.Store.CreateReturnCode(r.Context(), u.ID); err == nil {
+		out["returnCode"] = code
+	} else {
+		s.Logger.Warn("código para volver", "err", err) // ya entró: el front pide otro después
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 // ── usuarios ──────────────────────────────────────────────────

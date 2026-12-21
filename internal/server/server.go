@@ -41,6 +41,8 @@ type Config struct {
 	NetInfo func() any
 	// Games: juegos instalados. Sirve /games/... y /api/admin/games.
 	Games Games
+	// LatestHost devuelve el tag del último release del host (para avisar).
+	LatestHost func(ctx context.Context) (string, error)
 	// OnListen se llama con la dirección real una vez abierto el puerto.
 	OnListen func(addr net.Addr)
 	// Extra son otros listeners atendidos por el mismo servidor, p. ej. las
@@ -81,6 +83,8 @@ func New(cfg Config) http.Handler {
 				r.Post("/auth/logout", a.Logout)
 				r.With(auth.RequireLogin).Get("/me", a.Me)
 				r.Post("/join/{token}", a.Join)
+				r.Post("/return", a.Return)
+				r.With(auth.RequireLogin).Post("/me/return-code", a.MyReturnCode)
 				r.Route("/admin", func(r chi.Router) {
 					r.Use(auth.RequireRole(db.RoleAdmin))
 					r.Post("/invites", a.CreateInvite)
@@ -90,9 +94,15 @@ func New(cfg Config) http.Handler {
 					r.Get("/users", a.ListUsers)
 					r.Patch("/users/{id}", a.UpdateUser)
 					r.Delete("/users/{id}", a.DeleteUser)
+					r.Post("/users/{id}/return-code", a.UserReturnCode)
+					if cfg.LatestHost != nil {
+						r.Post("/host/check", checkHost(cfg.LatestHost))
+					}
 					if cfg.Games != nil {
 						r.Get("/games", listGames(cfg.Games, inUse))
 						r.Delete("/games/{id}", deleteGame(cfg.Games, inUse))
+						r.Post("/games/{id}/check", checkGame(cfg.Games))
+						r.Post("/games/{id}/update", updateGame(cfg.Games))
 					}
 				})
 				if cfg.NetInfo != nil {

@@ -32,6 +32,34 @@ Con la unidad de usuario, para que siga corriendo sin tu sesión abierta:
 `sudo loginctl enable-linger $USER`. `bgh service` nunca llama a sudo por su
 cuenta.
 
+### Actualizar
+
+```bash
+bgh update --check       # ¿hay una versión nueva?
+bgh update               # pregunta antes de seguir (--yes para no preguntar)
+bgh update --rollback    # vuelve a la versión y la base del último backup
+```
+
+`bgh update` baja el último release, verifica su SHA-256, frena el servicio,
+guarda el binario y la base en `<datos>/backups/` (quedan los últimos 5),
+reemplaza `bgh`, arranca y espera a que el host conteste. Si la versión nueva
+no arranca, vuelve sola al binario y la base de antes. Una partida en curso se
+corta unos segundos y sigue donde estaba. Si el servicio es de sistema, va con
+`sudo`. Si el host corre con `bgh start` en una terminal, hay que cerrarlo
+antes. `--rollback` pierde lo que pasó después del backup; correrlo otra vez lo
+deshace. El certificado y los juegos instalados no se tocan.
+
+Desde una versión sin `bgh update` (v0.1.x): frenar el host, copiar la carpeta
+de datos, volver a correr `install.sh` y arrancarlo.
+
+Un `bgh` se niega a abrir una base que ya migró una versión más nueva.
+
+Con Docker: `docker compose pull && docker compose up -d`.
+
+**Juegos:** en el panel del admin, "Buscar versión nueva" al lado de cada juego
+mira el último release y ofrece instalarlo. Se instala al lado de la versión
+anterior, también con una partida en curso, que sigue con la suya.
+
 ### Docker (opcional)
 
 Imagen `ghcr.io/calli97/boardgames-host` (distroless, amd64 y arm64), con los
@@ -82,7 +110,7 @@ bgh version
 
 | Qué | Dónde | Cambiarlo |
 |---|---|---|
-| Config (`addr`, `data_dir`, `probe_url`, `probe_token`) | `~/.config/boardgames-host/config.toml` | `--config` o `BGH_CONFIG` |
+| Config (`addr`, `data_dir`, `probe_url`, `probe_token`, `relay`, `https_addr`…) | `~/.config/boardgames-host/config.toml` | `--config` o `BGH_CONFIG` |
 | Datos (base `boardgames.db`, más adelante juegos y logs) | `~/.local/share/boardgames-host/` | `--data` o `BGH_DATA` |
 
 Prioridad: flag > variable de entorno > config.toml > valor por defecto. La
@@ -103,6 +131,10 @@ solas al arrancar; GORM se usa solo para las consultas.
 | `GET /api/me` | Usuario logueado, o 401. |
 | `GET /api/netinfo` | Datos del cartel de IP. Solo admin (401/403). |
 | `POST /api/join/{token}` `{"nickname"}` | Entra con un link de invitación: crea un usuario invitado y abre sesión. |
+| `POST /api/return` `{"code"}` | Un invitado vuelve a entrar como el mismo usuario con su código. |
+| `POST /api/me/return-code`, `POST /api/admin/users/{id}/return-code` | Genera un código para volver: el propio, o el de un invitado (admin). |
+| `POST /api/admin/games/{id}/check`, `.../update` | Busca un release más nuevo del juego; lo instala. |
+| `POST /api/admin/host/check` | Dice si hay una versión nueva del host. |
 | `POST /api/admin/invites` `{"ttlHours","maxUses"}` | Crea un link `/join/<token>` (el token se muestra una sola vez). |
 | `GET /api/admin/invites`, `DELETE /api/admin/invites/{id}` | Lista y revoca invitaciones. |
 | `POST/GET /api/admin/users` | Crea (`username`, `password`, `role`) y lista usuarios. |
@@ -119,6 +151,13 @@ solas al arrancar; GORM se usa solo para las consultas.
   repetir el de nadie, real o invitado). Su username interno es
   `guest:<aleatorio>`, que no choca con usuarios reales porque esos no aceptan
   `:`. La invitación vence por tiempo o por usos.
+- Volver a entrar: la cookie dura 30 días, así que alcanza con abrir la URL del
+  host. Además cada invitado recibe un código propio que su navegador guarda
+  (`localStorage`): si se pierde la cookie, vuelve solo con el mismo apodo,
+  asiento y partida. Para otro navegador o dispositivo está el link personal
+  `/volver/CODIGO` ("Mi link", o "Link para volver" en el panel del admin). En
+  la base solo queda el SHA-256 del código, y los intentos fallidos cuentan
+  para el mismo límite que el login.
 - Siempre queda al menos un admin activo; el admin no puede desactivarse ni
   borrarse a sí mismo. Desactivar o cambiar la contraseña cierra las sesiones.
 

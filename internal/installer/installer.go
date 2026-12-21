@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -60,6 +61,8 @@ type Installer struct {
 	MaxZip, MaxUncompressed int64
 	MaxFiles                int
 	Now                     func() time.Time
+
+	mu sync.Mutex // una instalación a la vez (la Sala y el panel pueden pedir la misma)
 }
 
 func (in *Installer) logger() *slog.Logger {
@@ -226,6 +229,8 @@ func (in *Installer) Install(ctx context.Context, repoInput, tag string, progres
 	if progress == nil {
 		progress = func(float64) {}
 	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
 	// Con tag explícito, si ya está instalado no hace falta preguntarle a GitHub.
 	if tag != "" {
 		if p, err := in.lookup(ctx, owner, repo, "tag = ?", tag); err == nil {

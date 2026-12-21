@@ -86,6 +86,8 @@ if [ "$(id -u)" != 0 ] && [ "$SYSTEM" = 1 ]; then
   SUDO=sudo
   say "Instalando en $DEST (pide la contraseña de sudo)…"
 fi
+UPDATE=0
+[ ! -e "$DEST/bgh" ] || UPDATE=1
 $SUDO mkdir -p "$DEST"
 $SUDO install -m 755 "$TMP/bgh" "$DEST/bgh"
 
@@ -100,6 +102,12 @@ case ":$PATH:" in
     ;;
 esac
 say ""
+if [ "$UPDATE" = 1 ]; then
+  say "Reemplacé el bgh que ya estaba. Si el host está corriendo, sigue con la versión"
+  say "anterior hasta que lo reinicies. La próxima vez usá: $BGH update"
+  say "(hace un backup, reinicia el servicio y vuelve atrás si algo falla)."
+  exit 0
+fi
 say "Próximos pasos:"
 say "  1. $BGH init            # crea el usuario admin y elige el puerto"
 say "  2. $BGH start           # arranca el host y muestra las URLs para entrar"

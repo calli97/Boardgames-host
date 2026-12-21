@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type CreatedInvite, type InstalledGame, type Invite, type NetInfo, type User } from "../api";
+import { api, type CreatedInvite, type InstalledGame, type Invite, type NetInfo, type UpdateInfo, type User } from "../api";
 import { Card, CopyButton, ErrorText, QR } from "../components";
 import { fmtDate } from "../util";
 
@@ -196,6 +196,8 @@ const roleText: Record<string, string> = { admin: "admin", player: "jugador", gu
 
 export function Users({ me }: { me: User }) {
   const { data, error, reload, setError } = useLoad<User[]>("/admin/users", (d) => d.users);
+  const { data: net } = useLoad<NetInfo>("/netinfo", (d) => d);
+  const [back, setBack] = useState<{ name: string; url: string } | null>(null);
   const [nu, setNu] = useState({ username: "", password: "", role: "player" });
   const act = async (fn: () => Promise<unknown>) => {
     try {
@@ -231,6 +233,12 @@ export function Users({ me }: { me: User }) {
                 <td className="actions">
                   {u.id !== me.id && (
                     <>
+                      {u.role === "guest" && !u.disabled && (
+                        <button className="link" onClick={() => act(async () => {
+                          const r = await api<{ path: string }>("POST", `/admin/users/${u.id}/return-code`);
+                          setBack({ name: u.displayName, url: ((net && publicURL(net)) ?? location.origin).replace(/\/$/, "") + r.path });
+                        })}>Link para volver</button>
+                      )}
                       <button className="link" onClick={() => act(() => api("PATCH", `/admin/users/${u.id}`, { disabled: !u.disabled }))}>
                         {u.disabled ? "Desbloquear" : "Bloquear"}
                       </button>
@@ -244,6 +252,16 @@ export function Users({ me }: { me: User }) {
             ))}
           </tbody>
         </table>
+      )}
+      {back && (
+        <div className="invite-new">
+          <p>Link para que <b>{back.name}</b> vuelva con su mismo nombre (se muestra <b>una sola vez</b>):</p>
+          <div className="row wrap">
+            <code className="break">{back.url}</code>
+            <CopyButton text={back.url} />
+          </div>
+          <QR text={back.url} />
+        </div>
       )}
       <details>
         <summary>Crear usuario con contraseña</summary>
@@ -269,6 +287,61 @@ export function Users({ me }: { me: User }) {
   );
 }
 
+/** Busca si el juego tiene una versión nueva y ofrece instalarla. */
+function GameUpdate({ game, onInstalled }: { game: InstalledGame; onInstalled: () => void }) {
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [busy, setBusy] = useState<"" | "check" | "update">("");
+  const [error, setError] = useState<string | null>(null);
+  const run = async (what: "check" | "update") => {
+    setBusy(what);
+    setError(null);
+    try {
+      setInfo(await api<UpdateInfo>("POST", `/admin/games/${game.id}/${what}`));
+      if (what === "update") onInstalled();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <div className="stack">
+      {info?.available ? (
+        <button disabled={!!busy} onClick={() => run("update")}>{busy === "update" ? "Instalando…" : `Instalar ${info.latest}`}</button>
+      ) : (
+        <button className="secondary" disabled={!!busy} onClick={() => run("check")}>{busy === "check" ? "Buscando…" : "Buscar versión nueva"}</button>
+      )}
+      {info && !info.available && !busy && <span className="muted small">Tenés la última ({info.current}).</span>}
+      <ErrorText error={error} />
+    </div>
+  );
+}
+
+export function HostVersion() {
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Card title="Versión del host">
+      <button className="secondary" disabled={busy} onClick={async () => {
+        setBusy(true);
+        setError(null);
+        try {
+          setInfo(await api<UpdateInfo>("POST", "/admin/host/check"));
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        } finally {
+          setBusy(false);
+        }
+      }}>{busy ? "Buscando…" : "Buscar versión nueva"}</button>
+      <ErrorText error={error} />
+      {info && (info.available
+        ? <p className="hint">Hay una versión nueva: {info.latest} (tenés {info.current}). En la terminal del host corré <code>bgh update</code>.</p>
+        : <p className="muted small">Tenés {info.current}. El último release es {info.latest}.</p>)}
+    </Card>
+  );
+}
+
 export function Games() {
   const { data, error, reload, setError } = useLoad<InstalledGame[]>("/admin/games", (d) => d.games);
   return (
@@ -281,11 +354,13 @@ export function Games() {
             <tr><th>Juego</th><th>Versión</th><th /></tr>
           </thead>
           <tbody>
-            {data.map((g) => (
+            {data.map((g, i) => (
               <tr key={g.id}>
                 <td>{g.name || g.repo}<div className="muted small">{g.owner}/{g.repo} · {fmtDate(g.installedAt)}</div></td>
                 <td title={"SHA-256 " + g.sha256}>{g.version}</td>
-                <td>
+                <td className="actions">
+                  {/* Un botón por juego, en la versión instalada más reciente. */}
+                  {data.findIndex((x) => x.owner === g.owner && x.repo === g.repo) === i && <GameUpdate game={g} onInstalled={reload} />}
                   {g.inUse ? <span className="muted small">en uso</span> : (
                     <button className="link danger" onClick={async () => {
                       if (!confirm(`¿Borrar ${g.name || g.repo} ${g.version}?`)) return;
@@ -313,6 +388,7 @@ export function AdminPanel({ me }: { me: User }) {
       <div className="col">
         <Users me={me} />
         <Games />
+        <HostVersion />
       </div>
     </div>
   );

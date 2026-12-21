@@ -139,7 +139,9 @@ table.list { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-s
 table.list th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: 0.3rem; }
 table.list td { border-bottom: 1px solid var(--line); padding: 0.4rem 0.3rem; vertical-align: middle; }
 table.list select { width: auto; min-height: 2rem; padding: 0.2rem 0.4rem; }
-table.list .actions { white-space: nowrap; text-align: right; }
+table.list .actions { text-align: right; }
+table.list .actions button { white-space: nowrap; }
+.narrow .card + .card { margin-top: 16px; }
 
 .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: grid; place-items: center; z-index: 20; padding: 1rem; }
 .modal { background: var(--card); border-radius: var(--radius); padding: 1.25rem; max-width: 28rem; width: 100%; display: flex; flex-direction: column; gap: 0.75rem; }

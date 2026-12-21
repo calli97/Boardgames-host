@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { api, type User } from "../api";
 import { ErrorText } from "../components";
+import { Back } from "./Back";
 
-export function Login({ onLogin }: { onLogin: (u: User) => void }) {
+export function Login({ onLogin, onBack, backError }: { onLogin: (u: User) => void; onBack: (code: string) => Promise<void>; backError: string | null }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +40,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
         <button disabled={busy}>{busy ? "Entrando…" : "Entrar"}</button>
         <p className="muted small">¿Te pasaron un link de invitación? Abrilo directo: te deja entrar con un apodo.</p>
       </form>
+      <Back onBack={onBack} error={backError} />
     </main>
   );
 }

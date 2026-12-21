@@ -109,11 +109,18 @@ type Manager struct {
 	System   bool
 	UnitFile string
 	Run      Runner
+	// Machine: usuario dueño de la unidad de usuario cuando se corre como
+	// root (con sudo no hay sesión de systemd del usuario).
+	Machine string
 }
 
 func (m *Manager) ctl(args ...string) ([]byte, error) {
 	if !m.System {
-		args = append([]string{"--user"}, args...)
+		pre := []string{"--user"}
+		if m.Machine != "" {
+			pre = append(pre, "--machine="+m.Machine+"@.host")
+		}
+		args = append(pre, args...)
 	}
 	return m.Run(args...)
 }
@@ -164,4 +171,56 @@ func (m *Manager) Uninstall() error {
 func (m *Manager) Status() (string, bool) {
 	out, err := m.ctl("status", "--no-pager", "--lines=5", Name+".service")
 	return string(out), err == nil
+}
+
+// ParseExec devuelve los argumentos de ExecStart de una unidad escrita por
+// Unit (el primero es el binario), o nil si no la encuentra.
+func ParseExec(unit string) []string {
+	for _, l := range strings.Split(unit, "\n") {
+		if v, ok := strings.CutPrefix(l, "ExecStart="); ok {
+			return unquoteArgs(v)
+		}
+	}
+	return nil
+}
+
+// unquoteArgs es la inversa de quote para una lista separada por espacios.
+func unquoteArgs(s string) []string {
+	var out []string
+	for s = strings.TrimSpace(s); s != ""; s = strings.TrimSpace(s) {
+		if s[0] != '"' {
+			a, rest, _ := strings.Cut(s, " ")
+			out, s = append(out, a), rest
+			continue
+		}
+		var b strings.Builder
+		i := 1
+		for ; i < len(s) && s[i] != '"'; i++ {
+			if (s[i] == '\\' || s[i] == '$' || s[i] == '%') && i+1 < len(s) {
+				i++ // \x, $$ y %%
+			}
+			b.WriteByte(s[i])
+		}
+		out, s = append(out, b.String()), s[min(i+1, len(s)):]
+	}
+	return out
+}
+
+// Active dice si el servicio está corriendo.
+func (m *Manager) Active() bool {
+	_, err := m.ctl("is-active", "--quiet", Name+".service")
+	return err == nil
+}
+
+// Start arranca el servicio.
+func (m *Manager) Start() error { return m.do("start") }
+
+// Stop frena el servicio y espera a que termine.
+func (m *Manager) Stop() error { return m.do("stop") }
+
+func (m *Manager) do(verb string) error {
+	if out, err := m.ctl(verb, Name+".service"); err != nil {
+		return fmt.Errorf("systemctl %s: %v: %s", verb, err, out)
+	}
+	return nil
 }

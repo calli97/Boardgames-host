@@ -72,13 +72,15 @@ func Load(path string) (c Config, found bool, err error) {
 	if _, err := toml.Decode(string(b), &f); err != nil {
 		return c, true, fmt.Errorf("config %s: %w", path, err)
 	}
-	if f.Addr != "" {
-		c.Addr = f.Addr
+	// Se parte de todo lo leído: así un campo nuevo de Config no se pierde.
+	def := c
+	c = f
+	if c.Addr == "" {
+		c.Addr = def.Addr
 	}
-	if f.DataDir != "" {
-		c.DataDir = f.DataDir
+	if c.DataDir == "" {
+		c.DataDir = def.DataDir
 	}
-	c.ProbeURL, c.ProbeToken = f.ProbeURL, f.ProbeToken
 	return c, true, nil
 }
 

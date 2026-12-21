@@ -54,6 +54,10 @@ Uso:
   bgh service install|uninstall|status [--system]
                                         corre bgh como servicio de systemd (de usuario,
                                         o de sistema con --system y sudo)
+  bgh update    [--check] [--version vX.Y.Z] [--yes]
+                                        actualiza bgh: hace un backup, reinicia el
+                                        servicio y vuelve atrás solo si algo falla
+  bgh update --rollback                 vuelve a la versión (y la base) del último backup
   bgh version                           muestra la versión
 
 Opciones comunes de init, start y admin:
@@ -98,6 +102,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return cmdRelay(ctx, args[1:], stdout, stderr)
 	case "service":
 		return cmdService(args[1:], stdout, stderr, defaultServiceEnv)
+	case "update":
+		return cmdUpdate(ctx, args[1:], stdin, stdout, stderr, defaultUpdateEnv())
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "bgh %s (hostApi %s)\n", version.Version, version.HostAPI)
 		return nil
@@ -288,6 +294,7 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		Auth:       auth.NewService(store, logger),
 		Room:       rm,
 		Games:      inst,
+		LatestHost: func(ctx context.Context) (string, error) { return inst.LatestTag(ctx, hostOwner, hostRepo) },
 		ProbeNonce: nonce,
 		NetInfo:    func() any { in := snapshot(); return &in },
 		OnListen:   onListen,

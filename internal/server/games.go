@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"gorm.io/gorm"
@@ -17,6 +18,7 @@ import (
 	"github.com/calli97/Boardgames-host/internal/db"
 	"github.com/calli97/Boardgames-host/internal/game"
 	"github.com/calli97/Boardgames-host/internal/installer"
+	"github.com/calli97/Boardgames-host/internal/version"
 )
 
 // Games es lo que el servidor necesita del instalador.
@@ -24,6 +26,59 @@ type Games interface {
 	List(ctx context.Context) ([]db.Game, error)
 	Remove(ctx context.Context, id int64) error
 	Dir(ctx context.Context, owner, repo, version string) (string, error)
+	CheckUpdate(ctx context.Context, id int64) (*installer.Update, error)
+	InstallUpdate(ctx context.Context, id int64) (*installer.Update, error)
+}
+
+// updateErr responde un error de buscar o instalar una versión nueva. El
+// mensaje es para el admin (GitHub no contesta, zip inválido, hostApi...).
+func updateErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		return
+	}
+	writeJSON(w, http.StatusBadGateway, map[string]string{"error": "update_failed", "message": err.Error()})
+}
+
+func gameUpdate(timeout time.Duration, f func(context.Context, int64) (*installer.Update, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_id"})
+			return
+		}
+		// Si el admin cierra la pestaña, una instalación empezada termina igual.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
+		defer cancel()
+		u, err := f(ctx, id)
+		if err != nil {
+			updateErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, u)
+	}
+}
+
+// checkGame: POST /api/admin/games/{id}/check. Busca si hay una versión nueva.
+func checkGame(g Games) http.HandlerFunc { return gameUpdate(20*time.Second, g.CheckUpdate) }
+
+// updateGame: POST /api/admin/games/{id}/update. La instala al lado de la
+// actual; una partida en curso sigue con la suya.
+func updateGame(g Games) http.HandlerFunc { return gameUpdate(5*time.Minute, g.InstallUpdate) }
+
+// checkHost: POST /api/admin/host/check. Solo avisa: el host se actualiza con
+// `bgh update`.
+func checkHost(latest func(context.Context) (string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		tag, err := latest(ctx)
+		if err != nil {
+			updateErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"current": version.Version, "latest": tag, "available": version.Newer(tag, version.Version)})
+	}
 }
 
 // gameCSP arma la CSP del front de un juego. El documento corre en un origen

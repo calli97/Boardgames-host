@@ -48,9 +48,47 @@ func TestInviteJoinFlow(t *testing.T) {
 	if code != 201 {
 		t.Fatalf("join: %d %v", code, m)
 	}
+	first := m
 	code, m = doJSON(t, friend, "GET", srv.URL+"/api/me", "")
 	if code != 200 || m["user"].(map[string]any)["role"] != "guest" || m["user"].(map[string]any)["displayName"] != "Pepe" {
 		t.Fatalf("me invitado: %d %v", code, m)
+	}
+	// Vuelve desde otro navegador, sin cookie y con la invitación agotada.
+	rc, _ := first["returnCode"].(string)
+	other := client(t)
+	if code, _ := doJSON(t, other, "POST", srv.URL+"/api/return", `{"code":"AAAA-BBBB-CCCC-DDDD"}`); code != 410 {
+		t.Fatalf("código falso: %d", code)
+	}
+	code, m = doJSON(t, other, "POST", srv.URL+"/api/return", `{"code":" `+strings.ToLower(strings.ReplaceAll(rc, "-", ""))+` "}`)
+	if code != 200 || m["user"].(map[string]any)["id"] != first["user"].(map[string]any)["id"] {
+		t.Fatalf("volver: %d %v", code, m)
+	}
+	if code, m = doJSON(t, other, "GET", srv.URL+"/api/me", ""); code != 200 || m["user"].(map[string]any)["displayName"] != "Pepe" {
+		t.Fatalf("me al volver: %d %v", code, m)
+	}
+	// El invitado pide otro código, y el admin le puede generar uno.
+	if code, m = doJSON(t, other, "POST", srv.URL+"/api/me/return-code", ""); code != 201 || m["code"] == rc {
+		t.Fatalf("código propio: %d %v", code, m)
+	}
+	guest := srv.URL + "/api/admin/users/" + itoa(int(first["user"].(map[string]any)["id"].(float64)))
+	if code, _ := doJSON(t, other, "POST", guest+"/return-code", ""); code != 403 {
+		t.Fatalf("código ajeno siendo invitado: %d", code)
+	}
+	code, m = doJSON(t, admin, "POST", guest+"/return-code", "")
+	if code != 201 || !strings.HasPrefix(m["path"].(string), "/volver/") {
+		t.Fatalf("código por el admin: %d %v", code, m)
+	}
+	if code, _ := doJSON(t, admin, "POST", srv.URL+"/api/me/return-code", ""); code != 400 {
+		t.Fatalf("un admin no usa código: %d", code)
+	}
+	// Bloqueado no vuelve.
+	doJSON(t, admin, "PATCH", guest, `{"disabled":true}`)
+	if code, _ := doJSON(t, client(t), "POST", srv.URL+"/api/return", `{"code":"`+rc+`"}`); code != 410 {
+		t.Fatalf("bloqueado: %d", code)
+	}
+	doJSON(t, admin, "PATCH", guest, `{"disabled":false}`)
+	if code, _ := doJSON(t, friend, "POST", srv.URL+"/api/return", `{"code":"`+rc+`"}`); code != 200 {
+		t.Fatalf("desbloqueado: %d", code)
 	}
 	// Un invitado no es admin.
 	if code, _ := doJSON(t, friend, "GET", srv.URL+"/api/admin/users", ""); code != 403 {

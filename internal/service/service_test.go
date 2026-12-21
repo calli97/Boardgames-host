@@ -3,6 +3,7 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -81,5 +82,23 @@ func TestManager(t *testing.T) {
 	}
 	if err := m.Uninstall(); err == nil {
 		t.Error("desinstalar dos veces debería fallar")
+	}
+}
+
+func TestParseExecRoundTrip(t *testing.T) {
+	for _, o := range []Options{
+		{Binary: "/usr/local/bin/bgh", Config: "/home/a/c.toml"},
+		{Binary: "/home/a b/bgh", Config: `/x/"50%" $HOME\c.toml`, Data: "/d/con espacio"},
+	} {
+		want := []string{o.Binary, "start", "--config", o.Config}
+		if o.Data != "" {
+			want = append(want, "--data", o.Data)
+		}
+		if got := ParseExec(Unit(o)); !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if ParseExec("[Unit]\n") != nil {
+		t.Error("sin ExecStart")
 	}
 }

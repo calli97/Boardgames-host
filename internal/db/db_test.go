@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -100,4 +101,41 @@ func TestMigrationGuestsKeepsData(t *testing.T) {
 		t.Fatal("las foreign keys tienen que quedar activas")
 	}
 	Close(g)
+}
+
+func TestNewerDatabaseAndBackup(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	g, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Create(&User{Username: "nahuel", DisplayName: "nahuel", Role: RoleAdmin, CreatedAt: time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Con la base abierta (datos todavía en el WAL) la copia sale completa.
+	bdir := t.TempDir()
+	if err := Backup(ctx, dir, filepath.Join(bdir, FileName)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(ctx, bdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var u User
+	if err := b.First(&u).Error; err != nil || u.Username != "nahuel" {
+		t.Fatalf("copia: %+v %v", u, err)
+	}
+	Close(b)
+	if on, err := HasActiveMatch(ctx, dir); err != nil || on {
+		t.Fatalf("sin partidas: %v %v", on, err)
+	}
+	// Una migración que este binario no conoce: no se abre.
+	if err := g.Exec("INSERT INTO goose_db_version (version_id, is_applied) VALUES (9999, 1)").Error; err != nil {
+		t.Fatal(err)
+	}
+	Close(g)
+	if _, err := Open(ctx, dir); !errors.Is(err, ErrNewer) {
+		t.Fatalf("base más nueva: %v", err)
+	}
 }

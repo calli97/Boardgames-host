@@ -23,3 +23,9 @@ export function joinToken(path: string): string | null {
   const m = /^\/join\/([A-Za-z0-9_-]{10,200})\/?$/.exec(path);
   return m ? m[1] : null;
 }
+
+/** Código de /volver/CODIGO, o null. */
+export function returnCode(path: string): string | null {
+  const m = /^\/volver\/([A-Za-z0-9-]{8,60})\/?$/.exec(path);
+  return m ? m[1] : null;
+}

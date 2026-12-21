@@ -28,6 +28,8 @@ grep -q v9.9.9 <<<"$("$WORK/home/.local/bin/bgh" version)"
 grep -q "no está en tu PATH" <<<"$out"
 grep -q "bgh init" <<<"$out"
 echo "ok: instala la última versión en ~/.local/bin"
+grep -q "bgh update" <<<"$(run)"
+echo "ok: al reinstalar explica bgh update"
 
 # 2. Carpeta y versión explícitas.
 run --dir "$WORK/otro" --version v9.9.9 >/dev/null

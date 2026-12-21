@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/calli97/Boardgames-host/internal/auth"
 	"github.com/calli97/Boardgames-host/internal/db"
+	"github.com/calli97/Boardgames-host/internal/installer"
 	"github.com/calli97/Boardgames-host/internal/room"
 )
 
@@ -34,6 +36,17 @@ func (f *fakeGames) Remove(_ context.Context, id int64) error {
 	}
 	f.removed = append(f.removed, id)
 	return nil
+}
+
+func (f *fakeGames) CheckUpdate(_ context.Context, id int64) (*installer.Update, error) {
+	if id != 7 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return &installer.Update{Current: "1.0.0", Latest: "v1.1.0", Available: true}, nil
+}
+
+func (f *fakeGames) InstallUpdate(_ context.Context, id int64) (*installer.Update, error) {
+	return nil, errors.New("GitHub respondió 500")
 }
 
 func (f *fakeGames) Dir(_ context.Context, owner, repo, version string) (string, error) {
@@ -129,6 +142,18 @@ func TestAdminGamesAPI(t *testing.T) {
 	gs, _ := m["games"].([]any)
 	if code != 200 || len(gs) != 1 || gs[0].(map[string]any)["name"] != "Contador" || gs[0].(map[string]any)["inUse"] != false {
 		t.Fatalf("lista: %d %v", code, m)
+	}
+	if code, m := doJSON(t, admin, "POST", srv.URL+"/api/admin/games/7/check", ""); code != 200 || m["available"] != true || m["latest"] != "v1.1.0" {
+		t.Fatalf("buscar versión: %d %v", code, m)
+	}
+	if code, _ := doJSON(t, admin, "POST", srv.URL+"/api/admin/games/8/check", ""); code != 404 {
+		t.Fatalf("buscar inexistente: %d", code)
+	}
+	if code, m := doJSON(t, admin, "POST", srv.URL+"/api/admin/games/7/update", ""); code != 502 || m["message"] == nil {
+		t.Fatalf("error al instalar: %d %v", code, m)
+	}
+	if code, _ := doJSON(t, client(t), "POST", srv.URL+"/api/admin/games/7/update", ""); code != 401 {
+		t.Fatalf("actualizar sin login: %d", code)
 	}
 	if code, _ := doJSON(t, admin, "DELETE", srv.URL+"/api/admin/games/8", ""); code != 404 {
 		t.Fatalf("borrar inexistente: %d", code)

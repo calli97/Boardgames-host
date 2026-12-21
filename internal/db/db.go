@@ -6,6 +6,7 @@ package db
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -67,6 +68,16 @@ type Invite struct {
 
 func (Invite) TableName() string { return "invites" }
 
+// ReturnCode deja a un invitado volver a entrar como el mismo usuario; solo
+// se guarda el SHA-256 del código.
+type ReturnCode struct {
+	CodeHash  string    `gorm:"column:code_hash;primaryKey"`
+	UserID    int64     `gorm:"column:user_id"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+}
+
+func (ReturnCode) TableName() string { return "return_codes" }
+
 // Setting es un par clave/valor de configuración guardada en la base.
 type Setting struct {
 	Key   string `gorm:"column:key;primaryKey"`
@@ -114,11 +125,22 @@ func openNoMigrate(path string) (*gorm.DB, error) {
 	return g, nil
 }
 
-// Migrate aplica las migraciones embebidas que falten.
+// ErrNewer: la base la migró un bgh más nuevo que este.
+var ErrNewer = errors.New("la base es de una versión más nueva de bgh: actualizá bgh, o volvé atrás con `bgh update --rollback`")
+
+// Migrate aplica las migraciones embebidas que falten. Si la base ya tiene
+// migraciones que este binario no conoce, devuelve ErrNewer sin tocarla.
 func Migrate(ctx context.Context, g *gorm.DB) error {
 	p, err := provider(g)
 	if err != nil {
 		return err
+	}
+	have, err := p.GetDBVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("migraciones: %w", err)
+	}
+	if src := p.ListSources(); len(src) > 0 && have > src[len(src)-1].Version {
+		return ErrNewer
 	}
 	if _, err := p.Up(ctx); err != nil {
 		return fmt.Errorf("migraciones: %w", err)
@@ -149,6 +171,35 @@ func provider(g *gorm.DB) (*goose.Provider, error) {
 		return nil, fmt.Errorf("migraciones: %w", err)
 	}
 	return p, nil
+}
+
+// Backup copia la base de dataDir a dst (que no tiene que existir) con VACUUM
+// INTO: sale completa aunque haya datos en el WAL. No migra la original.
+func Backup(ctx context.Context, dataDir, dst string) error {
+	g, err := openNoMigrate(filepath.Join(dataDir, FileName))
+	if err != nil {
+		return err
+	}
+	defer Close(g)
+	if err := g.WithContext(ctx).Exec("VACUUM INTO ?", dst).Error; err != nil {
+		return fmt.Errorf("copiar la base: %w", err)
+	}
+	return nil
+}
+
+// HasActiveMatch dice si hay una partida en curso guardada, sin migrar.
+func HasActiveMatch(ctx context.Context, dataDir string) (bool, error) {
+	g, err := openNoMigrate(filepath.Join(dataDir, FileName))
+	if err != nil {
+		return false, err
+	}
+	defer Close(g)
+	if !g.Migrator().HasTable("matches") {
+		return false, nil
+	}
+	var n int64
+	err = g.WithContext(ctx).Model(&Match{}).Where("phase = ?", MatchPlaying).Count(&n).Error
+	return n > 0, err
 }
 
 // Close cierra la conexión.
