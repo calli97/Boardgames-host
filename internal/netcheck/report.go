@@ -54,6 +54,8 @@ func (r Report) WriteText(w io.Writer, verbose bool) {
 
 	if r.RouterWAN.IsValid() {
 		p("Router WAN", "%s  (%s, %s)", r.RouterWAN, r.RouterWANMethod, Classify(r.RouterWAN))
+	} else if r.Gateway.IsValid() && r.RouterUPnPNoControl {
+		p("Router WAN", "no disponible (router %s publica UPnP pero no responde al pedido de IP; probá reiniciarlo)", r.Gateway)
 	} else if r.Gateway.IsValid() {
 		p("Router WAN", "no disponible (router %s sin UPnP/NAT-PMP)", r.Gateway)
 	} else {

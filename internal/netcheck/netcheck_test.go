@@ -171,12 +171,12 @@ func TestUPnPParsing(t *testing.T) {
   </device></deviceList>
  </device>
 </root>`
-	st, ctl, err := findWANService([]byte(desc), "http://192.168.0.1:5000/rootDesc.xml")
+	svcs, err := findWANServices([]byte(desc), "http://192.168.0.1:5000/rootDesc.xml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st != "urn:schemas-upnp-org:service:WANIPConnection:1" || ctl != "http://192.168.0.1:5000/ctl/IPConn" {
-		t.Fatalf("got %q %q", st, ctl)
+	if len(svcs) != 1 || svcs[0].ServiceType != "urn:schemas-upnp-org:service:WANIPConnection:1" || svcs[0].ControlURL != "http://192.168.0.1:5000/ctl/IPConn" {
+		t.Fatalf("got %+v", svcs)
 	}
 	soap := `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>
 <u:GetExternalIPAddressResponse xmlns:u="urn:schemas-upnp-org:service:WANIPConnection:1">

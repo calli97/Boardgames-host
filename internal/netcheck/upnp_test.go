@@ -1,0 +1,207 @@
+package netcheck
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// linuxIGDDesc imita la descripción de un "Linux Internet Gateway Device"
+// (libupnp) con WANIPConnection:2 y WANPPPConnection:1, como el de Telecentro.
+const linuxIGDDesc = `<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+ <device>
+  <deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:2</deviceType>
+  <friendlyName>Linux Internet Gateway Device</friendlyName>
+  <serviceList><service>
+   <serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType>
+   <controlURL>/upnp/control/L3F</controlURL>
+  </service></serviceList>
+  <deviceList><device>
+   <deviceType>urn:schemas-upnp-org:device:WANDevice:2</deviceType>
+   <serviceList><service>
+    <serviceType>urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1</serviceType>
+    <controlURL>/upnp/control/WANCommonIFC1</controlURL>
+   </service></serviceList>
+   <deviceList><device>
+    <deviceType>urn:schemas-upnp-org:device:WANConnectionDevice:2</deviceType>
+    <serviceList>
+     <service>
+      <serviceType>urn:schemas-upnp-org:service:WANPPPConnection:1</serviceType>
+      <controlURL>/upnp/control/WANPPPConn1</controlURL>
+     </service>
+     <service>
+      <serviceType>urn:schemas-upnp-org:service:WANIPConnection:2</serviceType>
+      <controlURL>/upnp/control/WANIPConn1</controlURL>
+     </service>
+    </serviceList>
+   </device></deviceList>
+  </device></deviceList>
+ </device>
+</root>`
+
+func TestFindWANServicesOrder(t *testing.T) {
+	svcs, err := findWANServices([]byte(linuxIGDDesc), "http://192.168.0.1:49152/gatedesc.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []wanService{
+		{"urn:schemas-upnp-org:service:WANIPConnection:2", "http://192.168.0.1:49152/upnp/control/WANIPConn1"},
+		{"urn:schemas-upnp-org:service:WANPPPConnection:1", "http://192.168.0.1:49152/upnp/control/WANPPPConn1"},
+	}
+	if !slices.Equal(svcs, want) {
+		t.Fatalf("got %+v", svcs)
+	}
+	att := soapAttempts(svcs)
+	wantTypes := []string{
+		"urn:schemas-upnp-org:service:WANIPConnection:2",
+		"urn:schemas-upnp-org:service:WANIPConnection:1",
+		"urn:schemas-upnp-org:service:WANPPPConnection:1",
+	}
+	if len(att) != len(wantTypes) {
+		t.Fatalf("attempts %+v", att)
+	}
+	for i, a := range att {
+		if a.ServiceType != wantTypes[i] {
+			t.Errorf("attempt %d = %s, quiero %s", i, a.ServiceType, wantTypes[i])
+		}
+	}
+	if _, err := findWANServices([]byte(`<root><device></device></root>`), "http://x/"); err == nil {
+		t.Error("sin servicio WAN debería fallar")
+	}
+}
+
+func TestDescCandidates(t *testing.T) {
+	gw := netip.MustParseAddr("192.168.0.1")
+	got := descCandidates([]string{"http://192.168.0.1:5000/rootDesc.xml", "http://192.168.0.1:7777/x.xml"}, gw)
+	want := []string{
+		"http://192.168.0.1:5000/rootDesc.xml", // SSDP primero
+		"http://192.168.0.1:7777/x.xml",
+		"http://192.168.0.1:49152/gatedesc.xml",
+		"http://192.168.0.1:1900/rootDesc.xml",
+		"http://192.168.0.1:1900/gatedesc.xml",
+		"http://192.168.0.1:49000/igddesc.xml",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got\n%s", strings.Join(got, "\n"))
+	}
+	if c := descCandidates(nil, netip.Addr{}); len(c) != 0 {
+		t.Fatalf("sin gateway no hay candidatos: %v", c)
+	}
+}
+
+// fakeIGD levanta un router UPnP falso en 127.0.0.1:port.
+func fakeIGD(t *testing.T, port int, control http.HandlerFunc) {
+	t.Helper()
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", itoa(port)))
+	if err != nil {
+		t.Skipf("no se pudo usar el puerto %d: %v", port, err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/gatedesc.xml", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(linuxIGDDesc)) })
+	mux.HandleFunc("/upnp/control/", control)
+	srv := httptest.NewUnstartedServer(mux)
+	srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+func TestUPnPFallbackNoControl(t *testing.T) {
+	fakeIGD(t, 49152, func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	_, err := UPnPExternalAddr(context.Background(), netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.1"))
+	if !errors.Is(err, ErrUPnPNoControl) {
+		t.Fatalf("esperaba ErrUPnPNoControl, got %v", err)
+	}
+}
+
+func TestUPnPFallbackV1Accepted(t *testing.T) {
+	// El router solo acepta la acción con el tipo WANIPConnection:1.
+	fakeIGD(t, 49152, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("SOAPAction"), "WANIPConnection:1#") {
+			http.Error(w, "no", 500)
+			return
+		}
+		_, _ = w.Write([]byte(`<Envelope><Body><R><NewExternalIPAddress>186.22.1.2</NewExternalIPAddress></R></Body></Envelope>`))
+	})
+	got, err := UPnPExternalAddr(context.Background(), netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.1"))
+	if err != nil || got != netip.MustParseAddr("186.22.1.2") {
+		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
+func TestParseUFWConf(t *testing.T) {
+	cases := map[string]bool{
+		"# comentario\nENABLED=yes\nLOGLEVEL=low\n": true,
+		"ENABLED=\"yes\"\n":                         true,
+		"ENABLED=no\n":                              false,
+		"#ENABLED=yes\n":                            false,
+		"":                                          false,
+	}
+	for in, want := range cases {
+		if got := parseUFWConf(strings.NewReader(in)); got != want {
+			t.Errorf("%q: got %v", in, got)
+		}
+	}
+	dir := t.TempDir()
+	old := ufwConfPath
+	t.Cleanup(func() { ufwConfPath = old })
+	ufwConfPath = filepath.Join(dir, "ufw.conf")
+	if UFWActive() {
+		t.Error("sin archivo debería ser false")
+	}
+	if err := os.WriteFile(ufwConfPath, []byte("ENABLED=yes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !UFWActive() {
+		t.Error("con ENABLED=yes debería ser true")
+	}
+}
+
+func TestIsVirtualIface(t *testing.T) {
+	for name, want := range map[string]bool{
+		"docker0": true, "br-3f2a9c1d": true, "veth12ab": true, "virbr0": true,
+		"cni0": true, "flannel.1": true,
+		"eth0": false, "wlan0": false, "enp3s0": false, "tailscale0": false, "wg0": false,
+	} {
+		if got := isVirtualIface(name); got != want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+func TestSuggestUFWAndNoControl(t *testing.T) {
+	r := Report{
+		Local:   []LocalAddr{{Iface: "eth0", IP: ip("192.168.0.100"), Kind: KindPrivate}},
+		Gateway: ip("192.168.0.1"), GatewayIface: "eth0",
+		SeenIPv4: ip("198.51.100.236"), SeenIPv4Agree: true,
+		RouterUPnPNoControl: true, UFWActive: true, Port: 8080,
+	}
+	r.Verdict = Decide(r.Local, r.SeenIPv4, r.RouterWAN)
+	r.Suggestions = suggest(r)
+	var sb strings.Builder
+	r.WriteText(&sb, false)
+	out := sb.String()
+	for _, want := range []string{"publica UPnP pero no responde", "sudo ufw allow 8080/tcp", "reiniciar el router"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("falta %q en:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "sin UPnP/NAT-PMP") {
+		t.Errorf("no debería decir 'sin UPnP/NAT-PMP':\n%s", out)
+	}
+	if got := lanIPOn(r.Local, "eth0"); got != ip("192.168.0.100") {
+		t.Errorf("lanIPOn = %v", got)
+	}
+}

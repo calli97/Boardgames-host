@@ -2,6 +2,8 @@ package netcheck
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/netip"
 	"sync"
 	"time"
@@ -41,6 +43,10 @@ type Report struct {
 	RouterWAN       netip.Addr `json:"routerWan,omitzero"`
 	RouterWANMethod string     `json:"routerWanMethod,omitempty"` // "NAT-PMP" o "UPnP"
 	RouterWANErrors []string   `json:"routerWanErrors,omitempty"`
+	// RouterUPnPNoControl: el router publica UPnP pero no responde el pedido de IP.
+	RouterUPnPNoControl bool `json:"routerUpnpNoControl,omitempty"`
+
+	UFWActive bool `json:"ufwActive,omitempty"`
 
 	SeenIPv4        netip.Addr     `json:"seenIpv4,omitzero"`
 	SeenIPv4Agree   bool           `json:"seenIpv4Agree"`
@@ -75,6 +81,7 @@ func Run(ctx context.Context, o Options) Report {
 	}
 	r := Report{Port: o.Port}
 	r.Local, _ = LocalAddrs()
+	r.UFWActive = UFWActive()
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -94,13 +101,14 @@ func Run(ctx context.Context, o Options) Report {
 			return
 		}
 		r.RouterWANErrors = append(r.RouterWANErrors, err.Error())
-		c, cancel = context.WithTimeout(ctx, 5*time.Second)
-		ip, err = UPnPExternalAddr(c)
+		c, cancel = context.WithTimeout(ctx, 8*time.Second)
+		ip, err = UPnPExternalAddr(c, gw, lanIPOn(r.Local, iface))
 		cancel()
 		if err == nil {
 			r.RouterWAN, r.RouterWANMethod = ip, "UPnP"
 			return
 		}
+		r.RouterUPnPNoControl = errors.Is(err, ErrUPnPNoControl)
 		r.RouterWANErrors = append(r.RouterWANErrors, err.Error())
 	}()
 
@@ -153,6 +161,16 @@ func runProbe(ctx context.Context, r *Report, o Options) {
 		}()
 	}
 	wg.Wait()
+}
+
+// lanIPOn devuelve la IPv4 de la interfaz iface (la de la ruta por defecto).
+func lanIPOn(ls []LocalAddr, iface string) netip.Addr {
+	for _, l := range ls {
+		if l.Iface == iface && l.IP.Is4() {
+			return l.IP
+		}
+	}
+	return netip.Addr{}
 }
 
 func hasGlobal6(ls []LocalAddr) bool {
@@ -212,9 +230,20 @@ func suggest(r Report) []string {
 	case VerdictDoubleNAT:
 		s = append(s, "Hay doble NAT (otro router delante del tuyo). Poné el módem del proveedor en modo bridge o abrí el puerto en los dos.")
 	case VerdictNATUnknown:
-		s = append(s, "No se pudo saber la IP WAN del router (UPnP y NAT-PMP desactivados). Entrá a la página del router: si la IP WAN empieza con 100.64 a 100.127 es CGNAT.")
+		if r.RouterUPnPNoControl {
+			s = append(s, "El router publica UPnP pero no responde el pedido de IP: probá reiniciar el router. Mientras, entrá a su página: si la IP WAN empieza con 100.64 a 100.127 es CGNAT.")
+		} else {
+			s = append(s, "No se pudo saber la IP WAN del router (UPnP y NAT-PMP desactivados). Entrá a la página del router: si la IP WAN empieza con 100.64 a 100.127 es CGNAT.")
+		}
 	case VerdictOffline:
 		s = append(s, "No se pudo averiguar la IPv4 pública. ¿Hay salida a internet?")
+	}
+	if r.UFWActive {
+		port := "<puerto>"
+		if r.Port > 0 {
+			port = fmt.Sprint(r.Port)
+		}
+		s = append(s, "ufw está activo: permití el puerto con `sudo ufw allow "+port+"/tcp` (abre IPv4 e IPv6). ufw también puede descartar las respuestas UPnP del router.")
 	}
 	if r.SeenIPv6.IsValid() && !reach6 {
 		s = append(s, "Tenés IPv6 global: si abrís el firewall IPv6 del router para este puerto, quienes tengan IPv6 pueden entrar directo.")
