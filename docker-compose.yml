@@ -1,0 +1,19 @@
+# Ejemplo para correr bgh con Docker. Primero, una sola vez:
+#   docker compose run --rm bgh init --admin TU_USUARIO
+# Después:
+#   docker compose up -d
+services:
+  bgh:
+    image: ghcr.io/calli97/boardgames-host:latest
+    # o, para compilarla acá: build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - bgh-data:/data
+    environment:
+      # Opcional: token de solo lectura para instalar juegos de repos privados.
+      # GITHUB_TOKEN: ""
+      TZ: America/Argentina/Buenos_Aires
+volumes:
+  bgh-data:

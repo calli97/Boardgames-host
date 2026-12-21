@@ -46,6 +46,9 @@ Uso:
                                         corre el servicio de prueba de puerto (en una VPS)
   bgh validate  <carpeta o .zip>        revisa un juego como al instalarlo y carga su
                                         logic.js en goja (para autores de juegos)
+  bgh service install|uninstall|status [--system]
+                                        corre bgh como servicio de systemd (de usuario,
+                                        o de sistema con --system y sudo)
   bgh version                           muestra la versión
 
 Opciones comunes de init, start y admin:
@@ -85,6 +88,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return cmdProbe(ctx, args[1:], stderr)
 	case "validate":
 		return cmdValidate(args[1:], stdout, stderr)
+	case "service":
+		return cmdService(args[1:], stdout, stderr, defaultServiceEnv)
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "bgh %s (hostApi %s)\n", version.Version, version.HostAPI)
 		return nil

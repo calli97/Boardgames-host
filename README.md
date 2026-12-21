@@ -7,6 +7,47 @@ Estado: se puede jugar de punta a punta. `bgh init` crea el admin, `bgh start`
 levanta el host (front en React, login, invitaciones, sala, instalador de
 juegos desde GitHub, partidas) y `bgh netcheck` diagnostica la red.
 
+## Instalar
+
+En Linux (amd64 o arm64), desde el último release:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/calli97/Boardgames-host/master/install.sh | sh
+```
+
+Baja `bgh-linux-<arch>`, verifica la suma de `SHA256SUMS` y lo deja en
+`~/.local/bin` (con `sh -s -- --system`, en `/usr/local/bin` usando sudo).
+Opciones: `--version vX.Y.Z`, `--dir CARPETA`. Después:
+
+```bash
+bgh init                 # usuario admin y puerto
+bgh start                # o, para que arranque solo:
+bgh service install      # unidad de systemd de usuario (sin sudo)
+sudo bgh service install --system   # o unidad de sistema, corre como tu usuario
+bgh service status
+bgh service uninstall    # frena el servicio y borra la unidad (los datos quedan)
+```
+
+Con la unidad de usuario, para que siga corriendo sin tu sesión abierta:
+`sudo loginctl enable-linger $USER`. `bgh service` nunca llama a sudo por su
+cuenta.
+
+### Docker (opcional)
+
+Imagen `ghcr.io/calli97/boardgames-host` (distroless, amd64 y arm64), con los
+datos en el volumen `/data`. Con el `docker-compose.yml` de ejemplo:
+
+```bash
+docker compose run --rm bgh init --admin TU_USUARIO
+docker compose up -d
+```
+
+### Publicar una versión
+
+Pushear un tag `vX.Y.Z`: la Action `release` corre los tests, compila los dos
+binarios estáticos con la versión, arma `SHA256SUMS` y crea el release (con
+`install.sh`). La Action `docker` publica la imagen en GHCR con el mismo tag.
+
 ## Compilar
 
 Requiere Go 1.26+. Todo es Go puro (`CGO_ENABLED=0`), incluida la base SQLite.
@@ -240,7 +281,7 @@ cambia la URL base de la API de GitHub.
 ## Estructura
 
 ```
-cmd/bgh/            subcomandos (init, start, admin, netcheck, probe, version)
+cmd/bgh/            subcomandos (init, start, admin, netcheck, probe, service, validate, version)
 internal/server/    router chi, API, front embebido
 internal/auth/      contraseñas argon2id, sesiones, límite de intentos, roles
 internal/db/        SQLite + GORM, migraciones goose embebidas
@@ -252,8 +293,11 @@ internal/game/      manifest de juegos y tipos comunes del protocolo
 internal/gameengine/ reglas con goja, partidas guardadas y retomables
 internal/installer/ juegos desde GitHub Releases, zip seguro, /games
 internal/version/   versión del binario y del protocolo (hostApi)
+internal/service/   unidad de systemd para `bgh service`
 web/                front en React (Vite); web/dist queda embebido en el binario
-scripts/            build.sh, build-web.sh, sync-protocol.sh
+scripts/            build.sh, build-web.sh, sync-protocol.sh, test-install.sh
+install.sh          instalador desde GitHub Releases
+Dockerfile, docker-compose.yml   imagen opcional
 ```
 
 ## Pendiente

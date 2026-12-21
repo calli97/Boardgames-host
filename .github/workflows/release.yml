@@ -1,0 +1,35 @@
+# Release del host (D-20): al pushear un tag vX.Y.Z corre los tests, compila
+# bgh estático para linux/amd64 y linux/arm64 y publica el release con
+# SHA256SUMS. install.sh baja de acá.
+name: release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Compilar
+        run: VERSION="${GITHUB_REF_NAME}" bash scripts/build.sh all
+      - name: Revisar binarios
+        run: |
+          file bin/bgh-linux-amd64 bin/bgh-linux-arm64
+          file bin/bgh-linux-amd64 | grep -q "statically linked"
+          ./bin/bgh-linux-amd64 version | grep -F "${GITHUB_REF_NAME}"
+      - name: SHA256SUMS
+        working-directory: bin
+        run: sha256sum bgh-linux-amd64 bgh-linux-arm64 > SHA256SUMS && cat SHA256SUMS
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes \
+            bin/bgh-linux-amd64 bin/bgh-linux-arm64 bin/SHA256SUMS install.sh
