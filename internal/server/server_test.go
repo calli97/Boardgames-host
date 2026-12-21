@@ -53,22 +53,16 @@ func TestServesEmbeddedFront(t *testing.T) {
 	}
 }
 
-func TestProbeNonceAndNetInfo(t *testing.T) {
+func TestProbeNonce(t *testing.T) {
 	h := New(Config{
 		Static:     fstest.MapFS{"index.html": {Data: []byte("x")}},
 		ProbeNonce: "0123456789abcdef0123456789abcdef",
-		NetInfo:    func() any { return map[string]any{"port": 8080, "pending": true} },
 	})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/.well-known/bgh-probe", nil))
 	b, _ := io.ReadAll(rec.Body)
 	if rec.Code != 200 || string(b) != "0123456789abcdef0123456789abcdef" {
 		t.Fatalf("probe: %d %q", rec.Code, b)
-	}
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/netinfo", nil))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"pending":true`) {
-		t.Fatalf("netinfo: %d %s", rec.Code, rec.Body.String())
 	}
 	// Sin nonce no hay ruta de probe (cae al front estático → 404).
 	rec = httptest.NewRecorder()

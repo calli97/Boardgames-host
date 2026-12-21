@@ -15,6 +15,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/calli97/Boardgames-host/internal/auth"
+	"github.com/calli97/Boardgames-host/internal/db"
 	"github.com/calli97/Boardgames-host/internal/netcheck"
 	"github.com/calli97/Boardgames-host/internal/version"
 )
@@ -28,7 +30,10 @@ type Config struct {
 	// ProbeNonce se responde en netcheck.ProbePath para que un `bgh probe`
 	// pueda confirmar que el puerto llega a este host mientras corre.
 	ProbeNonce string
-	// NetInfo devuelve el estado del cartel de IP para /api/netinfo; nil = 404.
+	// Auth: login, sesiones y roles. Sin Auth no se montan las rutas que
+	// necesitan usuario (/api/auth, /api/me, /api/netinfo).
+	Auth *auth.Service
+	// NetInfo devuelve el estado del cartel de IP para /api/netinfo (solo admin).
 	NetInfo func() any
 	// OnListen se llama con la dirección real una vez abierto el puerto.
 	OnListen func(addr net.Addr)
@@ -38,7 +43,9 @@ type Config struct {
 func New(cfg Config) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	// Sin middleware.RealIP: el host está expuesto directo a internet y
+	// X-Forwarded-For lo puede falsear cualquiera (p. ej. para saltarse el
+	// límite de intentos de login).
 	r.Use(requestLogger(cfg.Logger))
 	r.Use(middleware.Recoverer)
 
@@ -50,10 +57,18 @@ func New(cfg Config) http.Handler {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"))
 		r.Get("/health", handleHealth)
 		r.Get("/version", handleVersion)
-		if cfg.NetInfo != nil {
-			// TODO: solo admin cuando exista el login.
-			r.Get("/netinfo", func(w http.ResponseWriter, _ *http.Request) {
-				writeJSON(w, http.StatusOK, cfg.NetInfo())
+		if cfg.Auth != nil {
+			a := cfg.Auth
+			r.Group(func(r chi.Router) {
+				r.Use(a.Middleware)
+				r.Post("/auth/login", a.Login)
+				r.Post("/auth/logout", a.Logout)
+				r.With(auth.RequireLogin).Get("/me", a.Me)
+				if cfg.NetInfo != nil {
+					r.With(auth.RequireRole(db.RoleAdmin)).Get("/netinfo", func(w http.ResponseWriter, _ *http.Request) {
+						writeJSON(w, http.StatusOK, cfg.NetInfo())
+					})
+				}
 			})
 		}
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {

@@ -1,0 +1,135 @@
+// Package db abre la base SQLite del host (D-05) y corre las migraciones.
+// Las migraciones son SQL versionado con goose (embebido en el binario);
+// GORM se usa solo para las consultas.
+package db
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"github.com/pressly/goose/v3"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// FileName es el nombre de la base dentro de la carpeta de datos.
+const FileName = "boardgames.db"
+
+// Roles de usuario (D-08).
+const (
+	RoleAdmin  = "admin"
+	RolePlayer = "player"
+)
+
+// User es un usuario del host.
+type User struct {
+	ID           int64     `gorm:"column:id;primaryKey" json:"id"`
+	Username     string    `gorm:"column:username" json:"username"`
+	DisplayName  string    `gorm:"column:display_name" json:"displayName"`
+	PasswordHash string    `gorm:"column:password_hash" json:"-"`
+	Role         string    `gorm:"column:role" json:"role"`
+	Disabled     bool      `gorm:"column:disabled" json:"disabled"`
+	CreatedAt    time.Time `gorm:"column:created_at" json:"createdAt"`
+}
+
+func (User) TableName() string { return "users" }
+
+// Session es una sesión de login; solo se guarda el SHA-256 del token.
+type Session struct {
+	TokenHash  string    `gorm:"column:token_hash;primaryKey"`
+	UserID     int64     `gorm:"column:user_id"`
+	CreatedAt  time.Time `gorm:"column:created_at"`
+	ExpiresAt  time.Time `gorm:"column:expires_at"`
+	LastSeenAt time.Time `gorm:"column:last_seen_at"`
+}
+
+func (Session) TableName() string { return "sessions" }
+
+// Invite es un link de invitación (D-09); todavía sin endpoints.
+type Invite struct {
+	TokenHash string     `gorm:"column:token_hash;primaryKey"`
+	CreatedBy *int64     `gorm:"column:created_by"`
+	ExpiresAt *time.Time `gorm:"column:expires_at"`
+	MaxUses   int        `gorm:"column:max_uses"`
+	Uses      int        `gorm:"column:uses"`
+	CreatedAt time.Time  `gorm:"column:created_at"`
+}
+
+func (Invite) TableName() string { return "invites" }
+
+// Setting es un par clave/valor de configuración guardada en la base.
+type Setting struct {
+	Key   string `gorm:"column:key;primaryKey"`
+	Value string `gorm:"column:value"`
+}
+
+func (Setting) TableName() string { return "settings" }
+
+// Open crea la carpeta de datos si hace falta, abre dataDir/boardgames.db y
+// aplica las migraciones pendientes.
+func Open(ctx context.Context, dataDir string) (*gorm.DB, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("carpeta de datos %s: %w", dataDir, err)
+	}
+	return OpenFile(ctx, filepath.Join(dataDir, FileName))
+}
+
+// OpenFile abre una base en path (":memory:" sirve para tests) y migra.
+func OpenFile(ctx context.Context, path string) (*gorm.DB, error) {
+	dsn := path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	g, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+		Logger:  logger.Discard,
+		NowFunc: func() time.Time { return time.Now().UTC() },
+	})
+	if err != nil {
+		return nil, fmt.Errorf("abrir la base %s: %w", path, err)
+	}
+	sqlDB, err := g.DB()
+	if err != nil {
+		return nil, err
+	}
+	sqlDB.SetMaxOpenConns(1) // SQLite: un escritor; evita "database is locked"
+	if err := Migrate(ctx, g); err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+	return g, nil
+}
+
+// Migrate aplica las migraciones embebidas que falten.
+func Migrate(ctx context.Context, g *gorm.DB) error {
+	sqlDB, err := g.DB()
+	if err != nil {
+		return err
+	}
+	sub, err := fs.Sub(migrationsFS, "migrations")
+	if err != nil {
+		return err
+	}
+	p, err := goose.NewProvider(goose.DialectSQLite3, sqlDB, sub)
+	if err != nil {
+		return fmt.Errorf("migraciones: %w", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		return fmt.Errorf("migraciones: %w", err)
+	}
+	return nil
+}
+
+// Close cierra la conexión.
+func Close(g *gorm.DB) error {
+	sqlDB, err := g.DB()
+	if err != nil {
+		return err
+	}
+	return sqlDB.Close()
+}

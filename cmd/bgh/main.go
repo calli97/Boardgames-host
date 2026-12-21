@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/calli97/Boardgames-host/internal/auth"
+	"github.com/calli97/Boardgames-host/internal/db"
 	"github.com/calli97/Boardgames-host/internal/netcheck"
 	"github.com/calli97/Boardgames-host/internal/netinfo"
 	"github.com/calli97/Boardgames-host/internal/server"
@@ -28,27 +30,36 @@ import (
 const usage = `bgh — BoardGames Host
 
 Uso:
+  bgh init      [--admin U --password-stdin] [--addr :8080] [--force]
+                                        configuración inicial: admin, contraseña, puerto
   bgh start     [--addr :8080] [--probe URL] [--token X] [--no-netcheck]
                                         levanta el host (front + API en un puerto)
                                         y muestra el cartel con las URLs para entrar
+  bgh admin reset-password <usuario> [--password-stdin]
+                                        cambia la contraseña de un usuario
   bgh netcheck  [--port 8080] [--probe URL] [--json] [-v]
                                         diagnostica IPv4 pública / CGNAT / IPv6 y el puerto
   bgh probe     [--listen :7070] [--token X]
                                         corre el servicio de prueba de puerto (en una VPS)
   bgh version                           muestra la versión
 
+Opciones comunes de init, start y admin:
+  --config ARCHIVO   default $BGH_CONFIG o ~/.config/boardgames-host/config.toml
+  --data CARPETA     default $BGH_DATA, la del config o ~/.local/share/boardgames-host
+
 Variables de entorno:
+  BGH_CONFIG, BGH_DATA                  rutas de config y datos
   BGH_PROBE_URL, BGH_PROBE_TOKEN        valores por defecto de --probe y --token
 `
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, stdout, stderr io.Writer) error {
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return errors.New("falta el subcomando")
@@ -57,8 +68,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 	defer stop()
 
 	switch args[0] {
+	case "init":
+		return cmdInit(ctx, args[1:], stdin, stdout, stderr)
 	case "start":
 		return cmdStart(ctx, args[1:], stdout, stderr)
+	case "admin":
+		return cmdAdmin(ctx, args[1:], stdin, stdout, stderr)
 	case "netcheck":
 		return cmdNetcheck(ctx, args[1:], stdout, stderr)
 	case "probe":
@@ -83,47 +98,72 @@ func newFlags(name string, stderr io.Writer) *flag.FlagSet {
 
 func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("start", stderr)
-	addr := fs.String("addr", ":8080", "dirección y puerto donde escuchar")
+	pf := addPathFlags(fs)
+	addrFlag := fs.String("addr", "", "dirección y puerto donde escuchar (default: el del config, o :8080)")
 	debug := fs.Bool("debug", false, "logs detallados")
-	probe := fs.String("probe", os.Getenv("BGH_PROBE_URL"), "URL de un `bgh probe` para probar si se llega desde internet")
-	token := fs.String("token", os.Getenv("BGH_PROBE_TOKEN"), "token del probe, si lo pide")
+	probeFlag := fs.String("probe", "", "URL de un `bgh probe` para probar si se llega desde internet (default $BGH_PROBE_URL o el del config)")
+	tokenFlag := fs.String("token", "", "token del probe, si lo pide (default $BGH_PROBE_TOKEN o el del config)")
 	noNetcheck := fs.Bool("no-netcheck", false, "no diagnosticar la red al arrancar")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	_, cfg, _, err := pf.load()
+	if err != nil {
+		return err
+	}
+	addr := firstNonEmpty(*addrFlag, cfg.Addr, ":8080")
+	probe := firstNonEmpty(*probeFlag, os.Getenv("BGH_PROBE_URL"), cfg.ProbeURL)
+	token := firstNonEmpty(*tokenFlag, os.Getenv("BGH_PROBE_TOKEN"), cfg.ProbeToken)
+
 	level := slog.LevelInfo
 	if *debug {
 		level = slog.LevelDebug
 	}
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
-	logger.Info("BoardGames Host arrancando", "version", version.Version, "addr", *addr)
+
+	g, err := openExisting(ctx, cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer db.Close(g)
+	store := auth.NewStore(g)
+	admin, err := store.FirstAdmin(ctx)
+	if errors.Is(err, auth.ErrNotFound) {
+		return fmt.Errorf("no hay ningún usuario admin en %s: corré `bgh init` primero", cfg.DataDir)
+	}
+	if err != nil {
+		return err
+	}
+	_ = store.PurgeExpired(ctx)
+	logger.Info("BoardGames Host arrancando", "version", version.Version, "addr", addr, "data", cfg.DataDir)
 
 	nonce := netcheck.NewNonce()
 	var info atomic.Pointer[netinfo.Info]
 	info.Store(&netinfo.Info{Pending: !*noNetcheck, Disabled: *noNetcheck})
 
 	onListen := func(a net.Addr) {
-		bindHost, _, _ := net.SplitHostPort(*addr)
+		bindHost, _, _ := net.SplitHostPort(addr)
 		port := a.(*net.TCPAddr).Port
 		local, _ := netcheck.LocalAddrs()
 		first := &netinfo.Info{Port: port, Local: netinfo.LocalURLs(bindHost, port, local), Pending: !*noNetcheck, Disabled: *noNetcheck}
 		info.Store(first)
 		if *noNetcheck {
-			fmt.Fprint(stdout, first.Banner(version.Version, ""))
+			fmt.Fprint(stdout, first.Banner(version.Version, admin.Username))
 			return
 		}
 		go func() { // D-15: el diagnóstico no frena el arranque
-			rep := netcheck.Run(ctx, netcheck.Options{Port: port, ProbeURL: *probe, ProbeToken: *token, ProbeNonce: nonce})
+			rep := netcheck.Run(ctx, netcheck.Options{Port: port, ProbeURL: probe, ProbeToken: token, ProbeNonce: nonce})
 			if ctx.Err() != nil {
 				return
 			}
 			in := netinfo.FromReport(rep, bindHost, port)
 			info.Store(&in)
-			fmt.Fprint(stdout, in.Banner(version.Version, ""))
+			fmt.Fprint(stdout, in.Banner(version.Version, admin.Username))
 		}()
 	}
 	return server.Run(ctx, server.Config{
-		Addr: *addr, Static: web.Dist(), Logger: logger,
+		Addr: addr, Static: web.Dist(), Logger: logger,
+		Auth:       auth.NewService(store, logger),
 		ProbeNonce: nonce,
 		NetInfo:    func() any { return info.Load() },
 		OnListen:   onListen,

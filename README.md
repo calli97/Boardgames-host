@@ -3,12 +3,13 @@
 Servidor para jugar juegos de mesa con amigos desde el navegador. Un solo
 binario (`bgh`) que sirve el front, la API y el WebSocket en un mismo puerto.
 
-Estado: esqueleto inicial. Funciona `bgh start` (front de muestra, `/api/health`,
-cartel de IP) y `bgh netcheck` (diagnóstico de red).
+Estado: esqueleto inicial. Funcionan `bgh init` (admin y configuración),
+`bgh start` (front de muestra, login, cartel de IP) y `bgh netcheck`
+(diagnóstico de red).
 
 ## Compilar
 
-Requiere Go 1.24+.
+Requiere Go 1.26+. Todo es Go puro (`CGO_ENABLED=0`), incluida la base SQLite.
 
 ```bash
 bash scripts/build.sh       # bin/bgh
@@ -19,7 +20,11 @@ go test ./...
 ## Comandos
 
 ```bash
-bgh start --addr :8080          # levanta el host y muestra el cartel de IP
+bgh init                        # pregunta usuario admin, contraseña (oculta) y puerto
+echo "$CLAVE" | bgh init --admin nahuel --password-stdin --addr 8080   # sin preguntas (scripts)
+bgh admin reset-password nahuel # cambia la contraseña y cierra sus sesiones
+bgh start                       # levanta el host y muestra el cartel de IP
+bgh start --addr :8080          # otro puerto que el del config
 bgh start --probe http://mi-vps:7070 --token SECRETO   # + prueba real del puerto con el host corriendo
 bgh start --no-netcheck         # sin diagnóstico de red al arrancar
 bgh netcheck --port 8080        # ¿IPv4 pública, NAT, CGNAT? ¿IPv6?
@@ -29,6 +34,37 @@ bgh version
 ```
 
 `bgh netcheck --json` da la salida en JSON y `-v` muestra cada consulta.
+
+### Config y datos
+
+| Qué | Dónde | Cambiarlo |
+|---|---|---|
+| Config (`addr`, `data_dir`, `probe_url`, `probe_token`) | `~/.config/boardgames-host/config.toml` | `--config` o `BGH_CONFIG` |
+| Datos (base `boardgames.db`, más adelante juegos y logs) | `~/.local/share/boardgames-host/` | `--data` o `BGH_DATA` |
+
+Prioridad: flag > variable de entorno > config.toml > valor por defecto. La
+contraseña del admin **nunca** va en el config: en la base solo queda su hash
+argon2id. `bgh init` no pisa un admin existente salvo con `--force`, y
+`bgh start` se niega a arrancar si no hay admin.
+
+La base es SQLite (driver Go puro). El esquema se versiona con migraciones SQL
+de goose embebidas en el binario (`internal/db/migrations/`) que se aplican
+solas al arrancar; GORM se usa solo para las consultas.
+
+### Login (API)
+
+| Método y ruta | Qué hace |
+|---|---|
+| `POST /api/auth/login` `{"username","password"}` | Abre sesión: cookie `bgh_session` (HttpOnly, SameSite=Lax, Secure con HTTPS), 30 días. |
+| `POST /api/auth/logout` | Cierra la sesión (204). |
+| `GET /api/me` | Usuario logueado, o 401. |
+| `GET /api/netinfo` | Datos del cartel de IP. Solo admin (401/403). |
+
+- El token es aleatorio (32 bytes); en la base solo queda su SHA-256.
+- Usuario inexistente, contraseña mala o usuario desactivado dan el mismo
+  error y tardan lo mismo.
+- Después de 5 intentos fallidos en 5 minutos desde una IP, responde 429 con
+  `Retry-After`. Se usa la IP real de la conexión, no `X-Forwarded-For`.
 
 ### Cartel de IP (`bgh start`)
 
@@ -49,7 +85,7 @@ muestra un recuadro con las URLs para entrar:
 - La IPv6 que se muestra es la estable (no la temporaria de privacidad).
 - Mientras corre, el host responde el nonce en `/.well-known/bgh-probe`, así
   la prueba con `--probe` funciona sin cerrar el servidor.
-- Lo mismo está en JSON en `GET /api/netinfo`.
+- Lo mismo está en JSON en `GET /api/netinfo` (solo admin).
 
 ### Cómo decide `netcheck`
 
@@ -69,8 +105,11 @@ un token.
 ## Estructura
 
 ```
-cmd/bgh/            subcomandos (start, netcheck, probe, version)
+cmd/bgh/            subcomandos (init, start, admin, netcheck, probe, version)
 internal/server/    router chi, API, front embebido
+internal/auth/      contraseñas argon2id, sesiones, límite de intentos, roles
+internal/db/        SQLite + GORM, migraciones goose embebidas
+internal/config/    config.toml
 internal/netcheck/  diagnóstico de red y probe
 internal/netinfo/   cartel de IP y datos de /api/netinfo
 internal/version/   versión del binario y del protocolo (hostApi)
@@ -80,7 +119,8 @@ web/                front embebido (por ahora un index.html de muestra)
 ## Pendiente
 
 - Cartel de IP en el panel admin con botón copiar y QR.
-- Base de datos (GORM + SQLite), usuarios, sesiones, invitaciones.
+- Panel admin: crear, desactivar y borrar usuarios.
+- Links de invitación (la tabla ya existe, faltan los endpoints).
 - WebSocket del lobby y de la partida.
 - Ejecución de la lógica de juegos con goja.
 - Respaldo con servicios públicos de port check y heurística de traceroute.
