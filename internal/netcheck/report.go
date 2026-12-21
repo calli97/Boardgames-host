@@ -15,6 +15,7 @@ var verdictText = map[Verdict]string{
 	VerdictNATMismatch:  "NAT del proveedor (la IP del router no es la que ve internet)",
 	VerdictNATUnknown:   "detrás de NAT, sin datos del router",
 	VerdictOffline:      "sin IPv4 pública detectable",
+	VerdictSkipped:      "modo offline: no se consultó internet",
 }
 
 // WriteText imprime el reporte en el formato de `bgh netcheck`.
@@ -48,6 +49,8 @@ func (r Report) WriteText(w io.Writer, verbose bool) {
 			extra = "  (los servicios no coinciden)"
 		}
 		p("IPv4 vista", "%s%s", r.SeenIPv4, extra)
+	} else if r.Offline {
+		p("IPv4 vista", "— (modo offline)")
 	} else {
 		p("IPv4 vista", "—")
 	}
@@ -66,6 +69,8 @@ func (r Report) WriteText(w io.Writer, verbose bool) {
 	switch {
 	case r.SeenIPv6.IsValid():
 		p("IPv6", "%s%s", r.SeenIPv6, reachSuffix(r.Reach6))
+	case len(v6) > 0 && r.Offline:
+		p("IPv6", "%s (modo offline: sin verificar)", strings.Join(v6, ", "))
 	case len(v6) > 0:
 		p("IPv6", "%s (sin salida a internet verificada)", strings.Join(v6, ", "))
 	default:
@@ -77,6 +82,8 @@ func (r Report) WriteText(w io.Writer, verbose bool) {
 		p(fmt.Sprintf("Puerto %d", r.Port), "no se pudo probar: %s", r.ProbeError)
 	case r.Reach4 != nil:
 		fmt.Fprintf(w, "Puerto %d alcanzable desde internet (IPv4): %s\n", r.Port, yesNo(r.Reach4))
+	case r.Offline:
+		fmt.Fprintf(w, "Puerto %d alcanzable desde internet: sin probar (modo offline)\n", r.Port)
 	default:
 		fmt.Fprintf(w, "Puerto %d alcanzable desde internet: sin probar (falta --probe)\n", r.Port)
 	}

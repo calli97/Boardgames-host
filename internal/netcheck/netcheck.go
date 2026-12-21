@@ -20,6 +20,7 @@ const (
 	VerdictNATMismatch  Verdict = "nat-ip-distinta"      // WAN pública pero distinta a la vista: NAT del proveedor
 	VerdictNATUnknown   Verdict = "nat-sin-datos"        // detrás de NAT, el router no dijo su WAN
 	VerdictOffline      Verdict = "sin-ipv4"             // no se pudo averiguar la IPv4 pública
+	VerdictSkipped      Verdict = "modo-offline"         // --offline: no se consultó internet
 )
 
 // Options configura la corrida de netcheck.
@@ -47,6 +48,7 @@ type Report struct {
 	RouterUPnPNoControl bool `json:"routerUpnpNoControl,omitempty"`
 
 	UFWActive bool `json:"ufwActive,omitempty"`
+	Offline   bool `json:"offline,omitempty"` // corrida con --offline
 
 	SeenIPv4        netip.Addr     `json:"seenIpv4,omitzero"`
 	SeenIPv4Agree   bool           `json:"seenIpv4Agree"`
@@ -79,7 +81,7 @@ func Run(ctx context.Context, o Options) Report {
 	if o.STUNServers == nil {
 		o.STUNServers = DefaultSTUNServers
 	}
-	r := Report{Port: o.Port}
+	r := Report{Port: o.Port, Offline: o.Offline}
 	r.Local, _ = LocalAddrs()
 	r.UFWActive = UFWActive()
 
@@ -128,6 +130,9 @@ func Run(ctx context.Context, o Options) Report {
 	wg.Wait()
 
 	r.Verdict = Decide(r.Local, r.SeenIPv4, r.RouterWAN)
+	if o.Offline && r.Verdict == VerdictOffline {
+		r.Verdict = VerdictSkipped
+	}
 
 	if !o.Offline && o.ProbeURL != "" && o.Port > 0 {
 		runProbe(ctx, &r, o)
@@ -238,12 +243,13 @@ func suggest(r Report) []string {
 	case VerdictOffline:
 		s = append(s, "No se pudo averiguar la IPv4 pública. ¿Hay salida a internet?")
 	}
-	if r.UFWActive {
+	// VerdictSkipped no sugiere nada: con --offline no se consultó internet.
+	if r.UFWActive && !reach6 { // con el puerto ya alcanzable no hace falta
 		port := "<puerto>"
 		if r.Port > 0 {
 			port = fmt.Sprint(r.Port)
 		}
-		s = append(s, "ufw está activo: permití el puerto con `sudo ufw allow "+port+"/tcp` (abre IPv4 e IPv6). ufw también puede descartar las respuestas UPnP del router.")
+		s = append(s, "ufw está activo: si todavía no permitiste el puerto, corré `sudo ufw allow "+port+"/tcp` (abre IPv4 e IPv6). ufw también puede descartar las respuestas UPnP del router.")
 	}
 	if r.SeenIPv6.IsValid() && !reach6 {
 		s = append(s, "Tenés IPv6 global: si abrís el firewall IPv6 del router para este puerto, quienes tengan IPv6 pueden entrar directo.")
@@ -251,7 +257,7 @@ func suggest(r Report) []string {
 	if reach6 {
 		s = append(s, "Por IPv6 sí se puede entrar, pero solo amigos con IPv6 van a poder.")
 	}
-	if r.Reach4 == nil && r.ProbeError == "" {
+	if r.Reach4 == nil && r.ProbeError == "" && !r.Offline {
 		s = append(s, "Para confirmar si el puerto se alcanza desde internet, usá --probe con la URL de un `bgh probe` (por ejemplo en tu VPS).")
 	}
 	return s

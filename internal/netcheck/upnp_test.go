@@ -193,7 +193,7 @@ func TestSuggestUFWAndNoControl(t *testing.T) {
 	var sb strings.Builder
 	r.WriteText(&sb, false)
 	out := sb.String()
-	for _, want := range []string{"publica UPnP pero no responde", "sudo ufw allow 8080/tcp", "reiniciar el router"} {
+	for _, want := range []string{"publica UPnP pero no responde", "si todavía no permitiste el puerto", "sudo ufw allow 8080/tcp", "reiniciar el router"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("falta %q en:\n%s", want, out)
 		}
@@ -203,5 +203,56 @@ func TestSuggestUFWAndNoControl(t *testing.T) {
 	}
 	if got := lanIPOn(r.Local, "eth0"); got != ip("192.168.0.100") {
 		t.Errorf("lanIPOn = %v", got)
+	}
+}
+
+func TestOfflineReport(t *testing.T) {
+	r := Report{
+		Local:   []LocalAddr{{Iface: "eth0", IP: ip("192.168.0.100"), Kind: KindPrivate}, {Iface: "eth0", IP: ip("2001:db8:abc:def::1"), Kind: KindGlobal6}},
+		Gateway: ip("192.168.0.1"), Offline: true, Port: 8080,
+	}
+	r.Verdict = Decide(r.Local, r.SeenIPv4, r.RouterWAN)
+	if r.Verdict != VerdictOffline {
+		t.Fatalf("Decide = %s", r.Verdict)
+	}
+	r.Verdict = VerdictSkipped // lo que hace Run con --offline
+	r.Suggestions = suggest(r)
+	var sb strings.Builder
+	r.WriteText(&sb, false)
+	out := sb.String()
+	for _, want := range []string{"modo offline: no se consultó internet", "sin probar (modo offline)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("falta %q en:\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"¿Hay salida a internet?", "sin IPv4 pública detectable", "falta --probe", "usá --probe"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("no debería decir %q:\n%s", bad, out)
+		}
+	}
+}
+
+func TestUFWSuggestionHiddenWhenReachable(t *testing.T) {
+	base := Report{
+		Local:    []LocalAddr{{Iface: "eth0", IP: ip("192.168.0.100"), Kind: KindPrivate}},
+		SeenIPv4: ip("198.51.100.236"), SeenIPv4Agree: true, SeenIPv6: ip("2001:db8:abc:def::1"),
+		UFWActive: true, Port: 8080,
+	}
+	base.Verdict = Decide(base.Local, base.SeenIPv4, base.RouterWAN)
+	for name, tc := range map[string]struct {
+		r4, r6 *ProbeResult
+		want   bool
+	}{
+		"sin probe":          {nil, nil, true},
+		"v4 cerrado":         {&ProbeResult{Family: "IPv4"}, &ProbeResult{Family: "IPv6"}, true},
+		"v4 alcanzable":      {&ProbeResult{Family: "IPv4", Reachable: true}, nil, false},
+		"solo v6 alcanzable": {&ProbeResult{Family: "IPv4"}, &ProbeResult{Family: "IPv6", Reachable: true}, false},
+	} {
+		r := base
+		r.Reach4, r.Reach6 = tc.r4, tc.r6
+		got := strings.Contains(strings.Join(suggest(r), "\n"), "ufw está activo")
+		if got != tc.want {
+			t.Errorf("%s: aviso de ufw = %v, quiero %v", name, got, tc.want)
+		}
 	}
 }
