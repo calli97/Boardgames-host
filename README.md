@@ -191,30 +191,43 @@ y cada conexión pasa por el túnel (HTTP y WebSocket). Detalles:
 Entre el jugador y el relay el tráfico va por HTTP, salvo que se active HTTPS
 en el relay (abajo).
 
-### HTTPS automático (opcional)
+### HTTPS automático
 
-Con `--https`, quien tiene la IP pública pide un certificado de Let's Encrypt
-y lo renueva solo (certmagic). Let's Encrypt emite certificados para
-**direcciones IP** desde enero de 2026, solo con el perfil `shortlived` (~6
-días); bgh lo pide automáticamente cuando el nombre es una IP.
+Activo por defecto (`--no-https` o `https = false` en el config para
+apagarlo). Si el host tiene una IPv4 pública, pide un certificado de Let's
+Encrypt **para la IP** y lo renueva solo (certmagic). Let's Encrypt emite
+certificados para direcciones IP desde enero de 2026, solo con el perfil
+`shortlived` (~6 días); bgh lo pide automáticamente.
+
+Para que ande desde afuera, en el router redirigí el **443 (TCP)** externo al
+puerto HTTPS del host (`https_addr`, default `:8443`; `bgh init` lo pregunta).
+Probado con Let's Encrypt staging detrás de un router doméstico: el
+certificado sale en ~20 s por TLS-ALPN-01.
 
 ```bash
-# host alcanzable directo: el 443 de afuera tiene que llegar a --https-addr
-bgh start --https                          # IP: la pública que el diagnóstico encontró alcanzable
-bgh start --https --https-name 1.2.3.4 --https-addr :8443
+bgh start                                  # HTTPS si encuentra la IPv4 pública
+bgh start --https --https-name 1.2.3.4     # IP o dominio explícitos (y error si no sale)
+bgh start --no-https
 # relay: termina TLS y manda HTTP por el túnel (que ya va cifrado)
 bgh relay --listen :80 --tunnel :7000 --token X --https --https-name 1.2.3.4
 ```
 
+- La IP sale del diagnóstico de red: la IPv4 pública si se probó alcanzable,
+  o si no se pudo probar y no hay CGNAT ni doble NAT. La IPv6 no se usa sola.
 - Desafíos: TLS-ALPN-01 en el puerto HTTPS (Let's Encrypt entra por el 443)
-  y, en el host, HTTP-01 en su puerto HTTP si el 80 de afuera llega ahí.
+  y HTTP-01 en el puerto HTTP del host si el 80 de afuera llega ahí.
+- Con el certificado vigente, quien entra por HTTP a la dirección pública
+  va redirigido a `https://IP`. Los de la red local siguen por HTTP, y no se
+  redirigen `/api`, `/ws` ni `/.well-known`.
 - Si el certificado no sale, todo sigue por HTTP, el cartel lo avisa y se
-  reintenta solo. Los certificados quedan en `<datos>/certs`.
+  reintenta solo. Si el puerto HTTPS está ocupado, se sigue sin HTTPS. Los
+  certificados quedan en `<datos>/certs`.
 - `--acme-staging` usa el entorno de prueba de Let's Encrypt; `--acme-ca`
-  otra CA; `--acme-email` para avisos. También en el config: `https = true`,
-  `https_addr`, `https_names`, `acme_ca`, `acme_email`.
+  otra CA; `--acme-email` para avisos. En el config: `https`, `https_addr`,
+  `https_names`, `acme_ca`, `acme_email`.
 - Los tests corren contra Pebble (la CA de prueba de Let's Encrypt) dentro
-  del proceso; `BGH_ACME_CA_ROOT` permite confiar en una CA de prueba.
+  del proceso, incluido un NAT simulado; `BGH_ACME_CA_ROOT` permite confiar
+  en una CA de prueba.
 
 ### Sala por WebSocket (`/ws`)
 

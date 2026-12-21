@@ -155,6 +155,7 @@ func cmdInit(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	admin := fs.String("admin", "", "usuario admin (si falta, se pregunta)")
 	pwStdin := fs.Bool("password-stdin", false, "leer la contraseña de la primera línea de stdin")
 	addrFlag := fs.String("addr", "", "dirección y puerto del host (si falta, se pregunta; default :8080)")
+	httpsAddrFlag := fs.String("https-addr", "", "puerto HTTPS (si falta, se pregunta; default :8443)")
 	force := fs.Bool("force", false, "seguir aunque ya exista un admin (crea uno nuevo o le cambia la contraseña)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -213,6 +214,24 @@ func cmdInit(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if cfg.Addr, err = normalizeAddr(addr); err != nil {
 		return err
 	}
+	httpsAddr := *httpsAddrFlag
+	if httpsAddr == "" && interactive {
+		port := "8443"
+		if i := strings.LastIndex(cfg.HTTPSAddr, ":"); i >= 0 && cfg.HTTPSAddr[i+1:] != "" {
+			port = cfg.HTTPSAddr[i+1:]
+		}
+		fmt.Fprintln(stderr, "HTTPS: el host pide solo un certificado de Let's Encrypt para tu IP pública.")
+		fmt.Fprintln(stderr, "Para que ande desde afuera, en el router redirigí el puerto 443 (TCP) a esta máquina, a este puerto.")
+		if httpsAddr, err = p.line("Puerto HTTPS", port); err != nil {
+			return err
+		}
+	}
+	if httpsAddr == "" {
+		httpsAddr = firstNonEmpty(cfg.HTTPSAddr, ":8443")
+	}
+	if cfg.HTTPSAddr, err = normalizeAddr(httpsAddr); err != nil {
+		return err
+	}
 
 	if err := createOrPromoteAdmin(ctx, st, username, pw); err != nil {
 		return err
@@ -220,7 +239,8 @@ func cmdInit(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if err := config.Save(cfgPath, cfg); err != nil {
 		return fmt.Errorf("guardar la configuración: %w", err)
 	}
-	fmt.Fprintf(stdout, "Listo.\n  Admin:  %s\n  Config: %s\n  Datos:  %s\n  Puerto: %s\nArrancá el host con: bgh start\n", username, cfgPath, cfg.DataDir, cfg.Addr)
+	fmt.Fprintf(stdout, "Listo.\n  Admin:  %s\n  Config: %s\n  Datos:  %s\n  Puerto: %s\n  HTTPS:  %s (redirigí el 443 del router a este puerto)\nArrancá el host con: bgh start\n",
+		username, cfgPath, cfg.DataDir, cfg.Addr, cfg.HTTPSAddr)
 	return nil
 }
 

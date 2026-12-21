@@ -155,7 +155,7 @@ func (m *Manager) set(f func(*Status)) {
 func (m *Manager) onEvent(ctx context.Context, event string, data map[string]any) error {
 	switch event {
 	case "cert_obtaining":
-		m.opts.Logger.Info("https: pidiendo certificado", "nombre", data["identifier"], "renovación", data["renewal"])
+		m.opts.Logger.Info("https: pidiendo certificado", "nombre", data["identifier"], "renovación", data["renewal"] == true)
 	case "cert_obtained":
 		na := m.notAfter(ctx, data)
 		m.opts.Logger.Info("https: certificado listo", "nombre", data["identifier"], "vence", na.Format(time.RFC3339))

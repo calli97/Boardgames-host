@@ -54,7 +54,7 @@ export interface NetInfo {
   pending?: boolean;
   disabled?: boolean;
   relay?: { addr: string; url?: string; connected: boolean; error?: string };
-  https?: { url?: string; state: "esperando" | "obteniendo" | "ok" | "error"; notAfter?: string; error?: string };
+  https?: { url?: string; state: "esperando" | "obteniendo" | "ok" | "error" | "no-disponible"; notAfter?: string; error?: string };
 }
 
 export class ApiError extends Error {

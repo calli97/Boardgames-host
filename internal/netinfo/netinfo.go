@@ -61,7 +61,7 @@ type Info struct {
 // HTTPS es el estado del certificado automático.
 type HTTPS struct {
 	URL      string    `json:"url,omitempty"`
-	State    string    `json:"state"` // "esperando", "obteniendo", "ok", "error"
+	State    string    `json:"state"` // "esperando", "obteniendo", "ok", "error", "no-disponible"
 	NotAfter time.Time `json:"notAfter,omitzero"`
 	Error    string    `json:"error,omitempty"`
 }
@@ -188,6 +188,8 @@ func (in Info) Banner(version, admin string) string {
 			} else {
 				lines = append(lines, fmt.Sprintf("%-9s %s  ✘ sin certificado: se sigue por HTTP", "HTTPS:", h.URL))
 			}
+		case "no-disponible":
+			lines = append(lines, fmt.Sprintf("%-9s no disponible: %s", "HTTPS:", h.Error))
 		case "esperando":
 			lines = append(lines, fmt.Sprintf("%-9s esperando el diagnóstico de red para elegir la IP…", "HTTPS:"))
 		default:

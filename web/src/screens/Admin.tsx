@@ -59,6 +59,8 @@ export function NetInfoBanner() {
                   <CopyButton text={n.https.url} />
                   {n.https.notAfter && <p className="muted small">Certificado hasta {fmtDate(n.https.notAfter)} (se renueva solo).</p>}
                 </>
+              ) : n.https.state === "no-disponible" ? (
+                <p className="muted small">HTTPS no disponible: {n.https.error}</p>
               ) : n.https.state === "error" ? (
                 <p className="hint">HTTPS: no salió el certificado ({n.https.error}). Se sigue por HTTP y se reintenta solo.</p>
               ) : (

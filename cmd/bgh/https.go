@@ -13,8 +13,10 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/calli97/Boardgames-host/internal/config"
+	"github.com/calli97/Boardgames-host/internal/netcheck"
 	"github.com/calli97/Boardgames-host/internal/netinfo"
 	"github.com/calli97/Boardgames-host/internal/tlsauto"
 )
@@ -22,6 +24,7 @@ import (
 // httpsFlags son las opciones de HTTPS automático comunes a start y relay.
 type httpsFlags struct {
 	on      *bool
+	off     *bool
 	addr    *string
 	names   *string
 	ca      *string
@@ -31,7 +34,8 @@ type httpsFlags struct {
 
 func addHTTPSFlags(fs *flag.FlagSet, defAddr string) httpsFlags {
 	return httpsFlags{
-		on:      fs.Bool("https", false, "pedir un certificado de Let's Encrypt y atender HTTPS (opcional, D-10)"),
+		on:      fs.Bool("https", false, "exigir HTTPS: avisar como error si no sale el certificado (HTTPS ya está activo por defecto)"),
+		off:     fs.Bool("no-https", false, "no pedir certificado ni atender HTTPS"),
 		addr:    fs.String("https-addr", "", "dónde atender HTTPS (default "+defAddr+"; desde internet tiene que llegar por el 443)"),
 		names:   fs.String("https-name", "", "IPs o dominios del certificado, separados por coma (default: la IP pública alcanzable)"),
 		ca:      fs.String("acme-ca", "", "directorio ACME (default Let's Encrypt)"),
@@ -41,21 +45,31 @@ func addHTTPSFlags(fs *flag.FlagSet, defAddr string) httpsFlags {
 }
 
 type httpsOpts struct {
-	Addr  string
-	Names []string
-	CA    string
-	Email string
+	// Explicit: lo pidió el usuario (--https, https = true o nombres dados).
+	// Si no, es el HTTPS por defecto: se activa solo si hay una IPv4
+	// pública y no molesta si no.
+	Explicit bool
+	Addr     string
+	Names    []string
+	CA       string
+	Email    string
 }
 
-func (f httpsFlags) resolve(cfg config.Config, defAddr string) (*httpsOpts, error) {
-	if !*f.on && !cfg.HTTPS {
+func (f httpsFlags) resolve(cfg config.Config, defAddr string, byDefault bool) (*httpsOpts, error) {
+	if *f.on && *f.off {
+		return nil, errors.New("--https y --no-https no van juntos")
+	}
+	cfgOn := cfg.HTTPS != nil && *cfg.HTTPS
+	cfgOff := cfg.HTTPS != nil && !*cfg.HTTPS
+	if *f.off || (cfgOff && !*f.on) || (!byDefault && !*f.on && !cfgOn) {
 		return nil, nil
 	}
 	o := &httpsOpts{
-		Addr:  firstNonEmpty(*f.addr, cfg.HTTPSAddr, defAddr),
-		CA:    firstNonEmpty(*f.ca, cfg.ACMECA),
-		Email: firstNonEmpty(*f.email, cfg.ACMEEmail),
-		Names: cfg.HTTPSNames,
+		Explicit: *f.on || cfgOn,
+		Addr:     firstNonEmpty(*f.addr, cfg.HTTPSAddr, defAddr),
+		CA:       firstNonEmpty(*f.ca, cfg.ACMECA),
+		Email:    firstNonEmpty(*f.email, cfg.ACMEEmail),
+		Names:    cfg.HTTPSNames,
 	}
 	if *f.names != "" {
 		o.Names = nil
@@ -64,6 +78,9 @@ func (f httpsFlags) resolve(cfg config.Config, defAddr string) (*httpsOpts, erro
 				o.Names = append(o.Names, n)
 			}
 		}
+	}
+	if len(o.Names) > 0 {
+		o.Explicit = true
 	}
 	if *f.staging {
 		if *f.ca != "" {
@@ -86,6 +103,7 @@ type lazyHTTPS struct {
 	dataDir  string
 	logger   *slog.Logger
 	mgr      atomic.Pointer[tlsauto.Manager]
+	names    atomic.Pointer[[]string]
 	status   atomic.Pointer[netinfo.HTTPS]
 	onChange func()
 }
@@ -115,15 +133,50 @@ func (h *lazyHTTPS) Listener() net.Listener {
 	})
 }
 
-// Wrap atiende los desafíos HTTP-01 en el puerto HTTP del host.
+// Wrap atiende los desafíos HTTP-01 en el puerto HTTP del host y, con el
+// certificado vigente, manda a HTTPS a quien entró por HTTP a la dirección
+// pública (los de la red local siguen por HTTP).
 func (h *lazyHTTPS) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if m := h.mgr.Load(); m != nil {
-			m.HTTPHandler(next).ServeHTTP(w, r)
+		m := h.mgr.Load()
+		if m == nil {
+			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		if target := h.redirect(r); target != "" {
+			http.Redirect(w, r, target, http.StatusFound)
+			return
+		}
+		m.HTTPHandler(next).ServeHTTP(w, r)
 	})
+}
+
+func (h *lazyHTTPS) redirect(r *http.Request) string {
+	if r.TLS != nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+		return ""
+	}
+	if st := h.status.Load(); st == nil || st.State != "ok" || time.Now().After(st.NotAfter) {
+		return ""
+	}
+	p := r.URL.Path
+	if strings.HasPrefix(p, "/.well-known/") || strings.HasPrefix(p, "/api/") || p == "/ws" || strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		return ""
+	}
+	host := r.Host
+	if hh, _, err := net.SplitHostPort(host); err == nil {
+		host = hh
+	}
+	host = strings.Trim(host, "[]")
+	names := h.names.Load()
+	if names == nil {
+		return ""
+	}
+	for _, n := range *names {
+		if strings.EqualFold(n, host) {
+			return tlsauto.URL(n, 443) + r.URL.RequestURI()
+		}
+	}
+	return ""
 }
 
 // Start pide el certificado para names (si vacío, los de opts).
@@ -132,7 +185,11 @@ func (h *lazyHTTPS) Start(ctx context.Context, names []string) {
 		names = h.opts.Names
 	}
 	if len(names) == 0 {
-		h.set(&netinfo.HTTPS{State: "error", Error: "no hay una IP pública alcanzable: pasá --https-name"})
+		if h.opts.Explicit {
+			h.set(&netinfo.HTTPS{State: "error", Error: "no hay una IP pública alcanzable: pasá --https-name"})
+		} else {
+			h.set(&netinfo.HTTPS{State: "no-disponible", Error: "no se encontró una IPv4 pública (con --https-name se puede indicar)"})
+		}
 		return
 	}
 	url := tlsauto.URL(names[0], 443)
@@ -154,6 +211,7 @@ func (h *lazyHTTPS) Start(ctx context.Context, names []string) {
 		h.set(&netinfo.HTTPS{URL: url, State: st.State, NotAfter: st.NotAfter, Error: st.Error})
 	})
 	h.set(&netinfo.HTTPS{URL: url, State: "obteniendo"})
+	h.names.Store(&names)
 	h.mgr.Store(m)
 	_ = m.Start(ctx) // un error queda en el estado
 }
@@ -183,18 +241,25 @@ func acmeRoots() (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// autoNames son las IPs públicas que el diagnóstico encontró alcanzables.
+// autoNames elige la IPv4 pública para el certificado: si el diagnóstico
+// la probó alcanzable, o si no se pudo probar y el router no está detrás de
+// CGNAT ni de otro NAT (si no llega, Let's Encrypt falla y se sigue por
+// HTTP). La IPv6 no se usa sola: el 443 de la IPv6 suele ser de otra cosa.
 func autoNames(in netinfo.Info) []string {
-	var out []string
-	for _, e := range []*netinfo.Endpoint{in.IPv4, in.IPv6} {
-		if e == nil || e.Status != netinfo.StatusReachable {
-			continue
-		}
-		host := strings.TrimPrefix(e.URL, "http://")
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
-		}
-		out = append(out, strings.Trim(host, "[]"))
+	e := in.IPv4
+	if e == nil {
+		return nil
 	}
-	return out
+	switch {
+	case e.Status == netinfo.StatusReachable:
+	case e.Status == netinfo.StatusUnknown &&
+		(in.Verdict == netcheck.VerdictPublicDirect || in.Verdict == netcheck.VerdictNATPublic || in.Verdict == netcheck.VerdictNATUnknown):
+	default:
+		return nil
+	}
+	host := strings.TrimPrefix(e.URL, "http://")
+	if hh, _, err := net.SplitHostPort(host); err == nil {
+		host = hh
+	}
+	return []string{host}
 }

@@ -31,7 +31,7 @@ func cmdRelay(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	ho, err := hf.resolve(config.Config{}, ":443")
+	ho, err := hf.resolve(config.Config{}, ":443", false)
 	if err != nil {
 		return err
 	}

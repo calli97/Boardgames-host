@@ -134,7 +134,7 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
-	httpsOpt, err := hf.resolve(cfg, ":8443")
+	httpsOpt, err := hf.resolve(cfg, ":8443", true)
 	if err != nil {
 		return err
 	}
@@ -203,9 +203,15 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	// Let's Encrypt; el HTTP sigue andando (red local y si falla el certificado).
 	if httpsOpt != nil {
 		if hs, err = openHTTPS(httpsOpt, cfg.DataDir, logger); err != nil {
-			return err
+			if httpsOpt.Explicit {
+				return err
+			}
+			// HTTPS por defecto: si el puerto está ocupado, se sigue sin HTTPS.
+			logger.Warn("https: no se pudo abrir el puerto; se sigue solo por HTTP (usá --https-addr o --no-https)", "err", err)
+			hs = nil
+		} else {
+			extra = append(extra, hs.Listener())
 		}
-		extra = append(extra, hs.Listener())
 	}
 
 	// Modo relay (D-17): conexión saliente al relay; los jugadores llegan
@@ -245,7 +251,7 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			hs.httpPort = port
 			var quiet atomic.Bool // durante Start, el cartel lo imprime quien llamó
 			hs.onChange = func() {
-				if st := hs.status.Load(); !quiet.Load() && (st.State == "ok" || st.State == "error") {
+				if st := hs.status.Load(); !quiet.Load() && (st.State == "ok" || st.State == "error" || st.State == "no-disponible") {
 					banner()
 				}
 			}
