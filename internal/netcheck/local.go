@@ -17,10 +17,19 @@ const (
 	ifaFDeprecated = 0x20
 )
 
-// readIfInet6Flags lee los flags de cada IPv6 local (solo Linux; en otro
-// sistema devuelve un mapa vacío).
-func readIfInet6Flags() map[netip.Addr]uint64 {
-	f, err := os.Open("/proc/net/if_inet6")
+// ifInet6 es una línea de /proc/net/if_inet6.
+type ifInet6 struct {
+	PrefixLen int
+	Flags     uint64
+}
+
+// ifInet6Path se puede cambiar en tests.
+var ifInet6Path = "/proc/net/if_inet6"
+
+// readIfInet6Flags lee prefijo y flags de cada IPv6 local (solo Linux; en
+// otro sistema devuelve un mapa vacío).
+func readIfInet6Flags() map[netip.Addr]ifInet6 {
+	f, err := os.Open(ifInet6Path)
 	if err != nil {
 		return nil
 	}
@@ -29,8 +38,8 @@ func readIfInet6Flags() map[netip.Addr]uint64 {
 }
 
 // parseIfInet6 parsea /proc/net/if_inet6: "dirección ifindex prefijo scope flags nombre".
-func parseIfInet6(r io.Reader) map[netip.Addr]uint64 {
-	out := map[netip.Addr]uint64{}
+func parseIfInet6(r io.Reader) map[netip.Addr]ifInet6 {
+	out := map[netip.Addr]ifInet6{}
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
@@ -41,32 +50,50 @@ func parseIfInet6(r io.Reader) map[netip.Addr]uint64 {
 		if err != nil {
 			continue
 		}
+		plen, err := strconv.ParseUint(f[2], 16, 8)
+		if err != nil {
+			continue
+		}
 		flags, err := strconv.ParseUint(f[4], 16, 32)
 		if err != nil {
 			continue
 		}
-		out[netip.AddrFrom16([16]byte(raw))] = flags
+		out[netip.AddrFrom16([16]byte(raw))] = ifInet6{PrefixLen: int(plen), Flags: flags}
 	}
 	return out
 }
 
-// StableIPv6 elige la IPv6 global para pasar a los amigos: la que vio
-// internet si es local y no temporaria; si no, la primera global no
-// temporaria.
+// StableIPv6 elige la IPv6 global para pasar a los amigos. La que vio
+// internet no sirve de guía: el sistema sale por la temporaria o por la de
+// DHCPv6, que cambian. Se descartan temporarias y deprecadas y se prefiere:
+//  1. SLAAC /64 con EUI-64 (deriva de la MAC: no cambia),
+//  2. otra /64 (SLAAC con "stable privacy", tampoco cambia),
+//  3. el resto (p. ej. /128 de DHCPv6, depende del lease).
+//
+// A igualdad gana la vista desde afuera, y si no, la primera.
 func StableIPv6(local []LocalAddr, seen netip.Addr) netip.Addr {
-	var first netip.Addr
+	best, bestRank := netip.Addr{}, 99
 	for _, l := range local {
 		if l.Kind != KindGlobal6 || l.Temporary {
 			continue
 		}
-		if l.IP == seen {
-			return l.IP
-		}
-		if !first.IsValid() {
-			first = l.IP
+		r := v6Rank(l)
+		if r < bestRank || (r == bestRank && l.IP == seen) {
+			best, bestRank = l.IP, r
 		}
 	}
-	return first
+	return best
+}
+
+func v6Rank(l LocalAddr) int {
+	if l.PrefixLen != 64 {
+		return 2
+	}
+	b := l.IP.As16()
+	if b[11] == 0xff && b[12] == 0xfe { // EUI-64: ...xx:xxff:fexx:...
+		return 0
+	}
+	return 1
 }
 
 // LocalAddr es una dirección asignada a una interfaz de esta máquina.
@@ -77,6 +104,9 @@ type LocalAddr struct {
 	// Temporary: IPv6 temporaria de privacidad (RFC 4941) o deprecada; cambia
 	// seguido, así que no sirve para pasarla a los amigos.
 	Temporary bool `json:"temporary,omitempty"`
+	// PrefixLen de la IPv6 (64 = SLAAC; 128 suele ser DHCPv6, que cambia
+	// con el lease). 0 si no se sabe.
+	PrefixLen int `json:"prefixLen,omitempty"`
 }
 
 // virtualIfacePrefixes son puentes e interfaces virtuales de contenedores y
@@ -123,7 +153,12 @@ func LocalAddrs() ([]LocalAddr, error) {
 			}
 			la := LocalAddr{Iface: ifc.Name, IP: ip, Kind: k}
 			if ip.Is6() {
-				la.Temporary = v6flags[ip]&(ifaFTemporary|ifaFDeprecated) != 0
+				if e, ok := v6flags[ip]; ok {
+					la.Temporary = e.Flags&(ifaFTemporary|ifaFDeprecated) != 0
+					la.PrefixLen = e.PrefixLen
+				} else {
+					la.PrefixLen = pfx.Bits()
+				}
 			}
 			out = append(out, la)
 		}

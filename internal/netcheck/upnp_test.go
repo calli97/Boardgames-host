@@ -264,16 +264,16 @@ func TestParseIfInet6AndStable(t *testing.T) {
 fe80000000000000a8bbccfffe001122 02 40 20 80     eth0
 `
 	m := parseIfInet6(strings.NewReader(in))
-	if m[netip.MustParseAddr("2001:db8:abc:def::aaaa")]&ifaFTemporary == 0 {
+	if m[netip.MustParseAddr("2001:db8:abc:def::aaaa")].Flags&ifaFTemporary == 0 {
 		t.Errorf("la ::aaaa es temporaria: %v", m)
 	}
-	if m[netip.MustParseAddr("2001:db8:abc:def:a8bb:ccff:fe00:1122")] != 0 {
-		t.Errorf("flags de la estable: %v", m)
+	if e := m[netip.MustParseAddr("2001:db8:abc:def:a8bb:ccff:fe00:1122")]; e.Flags != 0 || e.PrefixLen != 64 {
+		t.Errorf("la estable: %+v", e)
 	}
 	local := []LocalAddr{
-		{IP: netip.MustParseAddr("2001:db8:abc:def::aaaa"), Kind: KindGlobal6, Temporary: true},
-		{IP: netip.MustParseAddr("2001:db8:abc:def::1"), Kind: KindGlobal6},
-		{IP: netip.MustParseAddr("2001:db8:abc:def::2"), Kind: KindGlobal6},
+		{IP: netip.MustParseAddr("2001:db8:abc:def::aaaa"), Kind: KindGlobal6, Temporary: true, PrefixLen: 64},
+		{IP: netip.MustParseAddr("2001:db8:abc:def::1"), Kind: KindGlobal6, PrefixLen: 64},
+		{IP: netip.MustParseAddr("2001:db8:abc:def::2"), Kind: KindGlobal6, PrefixLen: 64},
 	}
 	if got := StableIPv6(local, netip.MustParseAddr("2001:db8:abc:def::aaaa")); got != netip.MustParseAddr("2001:db8:abc:def::1") {
 		t.Errorf("vista temporaria → primera estable, got %v", got)
@@ -306,5 +306,40 @@ func TestRunProbeExternalNonce(t *testing.T) {
 	runProbe(context.Background(), &r2, Options{Port: port, ProbeURL: probe.URL, Timeout: time.Second})
 	if r2.ProbeError == "" {
 		t.Fatalf("con el puerto ocupado debería fallar: %+v", r2)
+	}
+}
+
+// Caso real de la PC de Nahuel: una /128 de DHCPv6 (lease de ~35 min, la que
+// usa para salir y la que ven los servicios externos) y la SLAAC /64 EUI-64.
+const nahuelIfInet6 = `20010db80abc0defa8bbccfffe001122 02 40 00 00     eth0
+fe80000000000000a8bbccfffe001122 02 40 20 80     eth0
+00000000000000000000000000000001 01 80 10 80       lo
+20010db80abc0def1c2d3e4f05167a8b 02 80 00 00     eth0
+20010db80abc0defaaaabbbbccccdddd 02 40 00 01     eth0
+`
+
+func TestStableIPv6PrefersSLAACOverSeenDHCPv6(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "if_inet6")
+	if err := os.WriteFile(path, []byte(nahuelIfInet6), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := ifInet6Path
+	t.Cleanup(func() { ifInet6Path = old })
+	ifInet6Path = path
+	flags := readIfInet6Flags()
+
+	var local []LocalAddr
+	for _, s := range []string{"2001:db8:abc:def:1c2d:3e4f:516:7a8b", "2001:db8:abc:def:aaaa:bbbb:cccc:dddd", "2001:db8:abc:def:a8bb:ccff:fe00:1122"} {
+		a := netip.MustParseAddr(s)
+		e := flags[a]
+		local = append(local, LocalAddr{Iface: "eth0", IP: a, Kind: KindGlobal6, Temporary: e.Flags&ifaFTemporary != 0, PrefixLen: e.PrefixLen})
+	}
+	seen := netip.MustParseAddr("2001:db8:abc:def:1c2d:3e4f:516:7a8b")
+	if got := StableIPv6(local, seen); got != netip.MustParseAddr("2001:db8:abc:def:a8bb:ccff:fe00:1122") {
+		t.Fatalf("esperaba la SLAAC EUI-64, got %v", got)
+	}
+	// Solo la /128 de DHCPv6 y la temporaria: queda la de DHCPv6.
+	if got := StableIPv6(local[:2], seen); got != seen {
+		t.Fatalf("sin SLAAC: got %v", got)
 	}
 }
