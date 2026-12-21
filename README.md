@@ -136,6 +136,29 @@ Los mensajes son JSON con un campo `t` y están definidos en
 - Cada conexión tiene su cola de envío: un cliente lento se desconecta en vez
   de frenar a los demás. Ping cada 30 s y timeouts de escritura.
 
+### Motor de partidas (`internal/gameengine`)
+
+Las reglas de cada juego son un `logic.js` (ver `logic.ts` del SDK) que corre
+en el host con [goja](https://github.com/dop251/goja), JavaScript en Go puro.
+
+- Cada partida tiene su propio intérprete. No hay `require`, red, disco ni
+  timers; `console.*` solo va al log del host. `Math.random`, `Date.now` y
+  `new Date()` sin argumentos tiran error: la lógica tiene que ser
+  determinística.
+- Cada llamada (`setup`, `move`, `view`, `status`) tiene un límite de 500 ms
+  (se corta con `Interrupt`), una pila máxima y un tope de 1 MiB para el JSON
+  del estado o la vista.
+- `ctx.random` lo da el host: ChaCha8 (`math/rand/v2`) con una semilla por
+  partida. Solo las jugadas aceptadas consumen aleatoriedad (si una se
+  rechaza, el generador vuelve atrás), así la semilla más la lista de jugadas
+  reproducen la partida exacta.
+- Se guarda en la base (`matches`, `match_moves`) después de cada jugada
+  aceptada. Al reiniciar, `bgh start` retoma la partida en curso (cuando haya
+  instalador de juegos para cargar su `logic.js`).
+- La sala valida que el que mueve sea un jugador activo según `status`, y
+  cada conexión recibe `view(state, suJugador)`; los espectadores,
+  `view(state, null)`.
+
 ## Estructura
 
 ```
@@ -148,6 +171,7 @@ internal/netcheck/  diagnóstico de red y probe
 internal/netinfo/   cartel de IP y datos de /api/netinfo
 internal/room/      sala única: miembros, chat, asientos, fases, WebSocket
 internal/game/      manifest de juegos y tipos comunes del protocolo
+internal/gameengine/ reglas con goja, partidas guardadas y retomables
 internal/version/   versión del binario y del protocolo (hostApi)
 web/                front embebido (por ahora un index.html de muestra)
 ```
@@ -157,5 +181,4 @@ web/                front embebido (por ahora un index.html de muestra)
 - Cartel de IP en el panel admin con botón copiar y QR.
 - Panel admin en el front (la API ya está).
 - Instalar juegos desde GitHub (la sala ya tiene el paso "installing").
-- Ejecución de la lógica de juegos con goja.
 - Respaldo con servicios públicos de port check y heurística de traceroute.

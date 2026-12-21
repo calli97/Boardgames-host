@@ -30,7 +30,8 @@ type Installer interface {
 
 // Engine crea partidas a partir de un juego instalado.
 type Engine interface {
-	NewMatch(ctx context.Context, pkg *game.Package, players []game.Player, options game.OptionValues) (Match, error)
+	// userIDs: playerID → userID, para guardar con la partida y poder retomarla.
+	NewMatch(ctx context.Context, pkg *game.Package, players []game.Player, options game.OptionValues, userIDs map[string]string) (Match, error)
 }
 
 // Match es una partida en curso. Los métodos no se llaman en paralelo (la
@@ -487,15 +488,17 @@ func (r *Room) start(ctx context.Context, c *Client) {
 	seats := r.sortedSeats()
 	players := make([]game.Player, len(seats))
 	r.players = map[string]string{}
+	userIDs := map[string]string{}
 	newSeats := map[int]Seat{}
 	for i, s := range seats {
 		p := s.Player
 		p.Seat, p.ID = i, "p"+strconv.Itoa(i+1)
 		players[i] = p
 		r.players[s.UserID] = p.ID
+		userIDs[p.ID] = s.UserID
 		newSeats[i] = Seat{Player: p, UserID: s.UserID}
 	}
-	match, err := r.cfg.Engine.NewMatch(ctx, r.pkg, players, r.options)
+	match, err := r.cfg.Engine.NewMatch(ctx, r.pkg, players, r.options, userIDs)
 	if err != nil {
 		r.players = nil
 		r.cfg.Logger.Error("no se pudo empezar la partida", "err", err)

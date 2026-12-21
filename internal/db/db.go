@@ -159,3 +159,42 @@ func Close(g *gorm.DB) error {
 	}
 	return sqlDB.Close()
 }
+
+// Fases guardadas de una partida.
+const (
+	MatchPlaying = "playing"
+	MatchOver    = "over"
+	MatchAborted = "aborted"
+)
+
+// Match es una partida guardada.
+type Match struct {
+	ID          int64      `gorm:"column:id;primaryKey"`
+	GameID      string     `gorm:"column:game_id"`
+	GameVersion string     `gorm:"column:game_version"`
+	Seed        string     `gorm:"column:seed"`
+	RNGState    []byte     `gorm:"column:rng_state"`
+	Players     string     `gorm:"column:players"`
+	UserIDs     string     `gorm:"column:user_ids"`
+	Options     string     `gorm:"column:options"`
+	State       string     `gorm:"column:state"`
+	Status      string     `gorm:"column:status"`
+	Seq         int        `gorm:"column:seq"`
+	Phase       string     `gorm:"column:phase"`
+	CreatedAt   time.Time  `gorm:"column:created_at"`
+	UpdatedAt   time.Time  `gorm:"column:updated_at"`
+	FinishedAt  *time.Time `gorm:"column:finished_at"`
+}
+
+func (Match) TableName() string { return "matches" }
+
+// MatchMove es una jugada aceptada.
+type MatchMove struct {
+	MatchID   int64     `gorm:"column:match_id;primaryKey"`
+	Seq       int       `gorm:"column:seq;primaryKey"`
+	PlayerID  string    `gorm:"column:player_id"`
+	Move      string    `gorm:"column:move"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+}
+
+func (MatchMove) TableName() string { return "match_moves" }

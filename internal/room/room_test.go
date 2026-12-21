@@ -54,7 +54,7 @@ type fakeMatch struct {
 
 type fakeEngine struct{ last *fakeMatch }
 
-func (e *fakeEngine) NewMatch(_ context.Context, _ *game.Package, players []game.Player, opts game.OptionValues) (Match, error) {
+func (e *fakeEngine) NewMatch(_ context.Context, _ *game.Package, players []game.Player, opts game.OptionValues, _ map[string]string) (Match, error) {
 	e.last = &fakeMatch{players: players, meta: int(opts["meta"].(float64))}
 	return e.last, nil
 }
