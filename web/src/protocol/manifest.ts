@@ -1,4 +1,4 @@
-// Copiado de boardgame-sdk@0f4f821 (manifest.ts) por scripts/sync-protocol.sh. No editar acá.
+// Copiado de boardgame-sdk@1a97f4a (manifest.ts) por scripts/sync-protocol.sh. No editar acá.
 import { HOST_API } from "./version.js";
 
 /**

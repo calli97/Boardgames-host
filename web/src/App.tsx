@@ -9,6 +9,7 @@ import { GameView, Results } from "./screens/GameView";
 import { Join } from "./screens/Join";
 import { GameSetup, Members, Seats } from "./screens/Lobby";
 import { Login } from "./screens/Login";
+import { useShownStatus } from "./shown";
 import { useRoom } from "./useRoom";
 
 /** Vuelve como invitado con un código; si el código ya no sirve, lo olvida. */
@@ -115,6 +116,7 @@ type Tab = "sala" | "partida" | "admin";
 function RoomPage({ me, onLoggedOut, path }: { me: User; onLoggedOut: () => void; path: string }) {
   const r = useRoom(onLoggedOut);
   const phase = r.room?.phase;
+  const shown = useShownStatus(r.match);
   const inGame = phase === "playing" || phase === "results";
   const isAdmin = me.role === "admin";
   const tab: Tab = path.startsWith("/admin") && isAdmin ? "admin" : path.startsWith("/partida") && inGame ? "partida" : "sala";
@@ -161,8 +163,8 @@ function RoomPage({ me, onLoggedOut, path }: { me: User; onLoggedOut: () => void
         {tab === "partida" && (
           <div className="play">
             <div className="play-main">
-              {phase === "results" && <Results r={r} />}
-              <GameView r={r} />
+              {phase === "results" && <Results r={r} status={shown.status} />}
+              <GameView r={r} status={shown.status} onShown={shown.onShown} />
             </div>
             <aside className="play-side"><Chat r={r} /></aside>
           </div>

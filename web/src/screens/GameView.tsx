@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GameBridge } from "../bridge";
 import { swatch } from "../components";
-import type { Player } from "../protocol";
+import type { GameStatus, Player } from "../protocol";
 import type { RoomApi } from "../useRoom";
 
 /**
  * La UI del juego en un iframe sandbox (solo allow-scripts: origen opaco, sin
  * cookies ni acceso a la API). Habla con el host por GameBridge.
  */
-export function GameView({ r }: { r: RoomApi }) {
+export function GameView({ r, status: st, onShown }: { r: RoomApi; status: GameStatus | undefined; onShown: (seq: number | null) => void }) {
   const room = r.room;
   const game = room?.game;
   const frame = useRef<HTMLIFrameElement>(null);
@@ -22,9 +22,13 @@ export function GameView({ r }: { r: RoomApi }) {
         sendMove: (moveId, move) => r.send({ t: "match.move", moveId, move }),
         onResize: (h) => setHeight(Math.max(120, h)),
         onReady: () => setLoaded(true),
+        onShown,
       }),
-    [], // r.send es estable
+    [], // r.send y onShown son estables
   );
+
+  // Sin el juego a la vista no hay a quién esperar.
+  useEffect(() => () => onShown(null), [onShown]);
 
   const { onMoveResult } = r;
   useEffect(() => {
@@ -59,7 +63,6 @@ export function GameView({ r }: { r: RoomApi }) {
 
   if (!game) return null;
   if (!game.clientUrl) return <p className="card">Este juego no tiene pantalla para mostrar.</p>;
-  const st = r.match?.status;
   const active = st?.phase === "playing" ? st.activePlayers : [];
   const me = r.match?.me ?? null;
 
@@ -97,8 +100,7 @@ export function GameView({ r }: { r: RoomApi }) {
   );
 }
 
-export function Results({ r }: { r: RoomApi }) {
-  const st = r.match?.status;
+export function Results({ r, status: st }: { r: RoomApi; status: GameStatus | undefined }) {
   const seats = r.room?.seats ?? [];
   if (!st || st.phase !== "over") return null;
   const name = (id: string) => seats.find((s) => s.id === id)?.name ?? id;

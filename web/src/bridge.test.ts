@@ -9,6 +9,7 @@ function setup() {
   const sent: [string, unknown][] = [];
   let online = true;
   const heights: number[] = [];
+  const shown: number[] = [];
   const b = new GameBridge({
     frame: () => frame,
     sendMove: (id, mv) => {
@@ -17,10 +18,11 @@ function setup() {
       return true;
     },
     onResize: (h) => heights.push(h),
+    onShown: (s) => shown.push(s),
   });
   const init: InitData = { gameId: "contador", gameVersion: "1.0.0", me: "p1", players: [{ id: "p1", name: "Ana", seat: 0 }], options: {}, locale: "es" };
   const fromGame = (data: unknown, source: unknown = frame) => b.handleEvent({ source, data });
-  return { b, posted, sent, frame, init, fromGame, heights, setOnline: (v: boolean) => (online = v) };
+  return { b, posted, sent, frame, init, fromGame, heights, shown, setOnline: (v: boolean) => (online = v) };
 }
 
 describe("GameBridge", () => {
@@ -37,6 +39,16 @@ describe("GameBridge", () => {
     t.b.setState({ total: 3 }, { phase: "playing", activePlayers: ["p1"] }, 1);
     t.b.setState({ total: 0 }, { phase: "playing", activePlayers: ["p1"] }, 0); // viejo
     expect(t.posted.map((m) => m.seq)).toEqual([undefined, 0, 1]);
+  });
+
+  it("avisa lo que el juego ya muestra, salvo estados que no se mandaron", () => {
+    const t = setup();
+    t.b.setInit(t.init);
+    t.fromGame({ protocol: P, type: "ready", hostApi: "1" });
+    t.fromGame({ protocol: P, type: "shown", seq: 0 }); // todavía no hay estado
+    t.b.setState({ total: 1 }, { phase: "playing", activePlayers: ["p1"] }, 3);
+    for (const seq of [2, 3, 4, -1, 1.5]) t.fromGame({ protocol: P, type: "shown", seq });
+    expect(t.shown).toEqual([2, 3]);
   });
 
   it("ignora mensajes de otras ventanas y mensajes inválidos", () => {

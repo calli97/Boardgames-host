@@ -1,4 +1,4 @@
-// Copiado de boardgame-sdk@0f4f821 (logic.ts) por scripts/sync-protocol.sh. No editar acá.
+// Copiado de boardgame-sdk@1a97f4a (logic.ts) por scripts/sync-protocol.sh. No editar acá.
 import type { GameStatus, Json, MoveResult, Player, PlayerID } from "./common.js";
 import type { OptionValues } from "./manifest.js";
 
@@ -20,7 +20,9 @@ import type { OptionValues } from "./manifest.js";
  * - Cartas ocultas y demás información privada viven en `S`; `view` decide
  *   qué ve cada jugador. Nunca mandar `S` entero a la UI.
  */
-export interface GameLogic<S extends Json, M extends Json, V extends Json> {
+// S, M y V tienen que poder pasar por JSON (se chequea en tiempo de ejecución,
+// no en el tipo: así se pueden usar interfaces).
+export interface GameLogic<S = Json, M = Json, V = Json> {
   /** Estado inicial de la partida. */
   setup(ctx: SetupContext): S;
 
@@ -73,7 +75,7 @@ export const LOGIC_GLOBAL = "__boardgame__" as const;
  *
  *   export default defineGame({ setup, move, view, status });
  */
-export function defineGame<S extends Json, M extends Json, V extends Json>(
+export function defineGame<S = Json, M = Json, V = Json>(
   game: GameLogic<S, M, V>,
 ): GameLogic<S, M, V> {
   (globalThis as Record<string, unknown>)[LOGIC_GLOBAL] = game;

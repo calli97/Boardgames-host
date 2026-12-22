@@ -1,4 +1,4 @@
-// Copiado de boardgame-sdk@0f4f821 (version.ts) por scripts/sync-protocol.sh. No editar acá.
+// Copiado de boardgame-sdk@1a97f4a (version.ts) por scripts/sync-protocol.sh. No editar acá.
 /**
  * Versión del protocolo host↔juego. Es el valor de `hostApi` en el manifest:
  * el host rechaza instalar un juego que pida una versión que no entiende.

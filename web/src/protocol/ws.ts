@@ -1,4 +1,4 @@
-// Copiado de boardgame-sdk@0f4f821 (ws.ts) por scripts/sync-protocol.sh. No editar acá.
+// Copiado de boardgame-sdk@1a97f4a (ws.ts) por scripts/sync-protocol.sh. No editar acá.
 import type { GameStatus, Json, MoveError, Player, PlayerID } from "./common.js";
 import type { GameOption, OptionValues } from "./manifest.js";
 

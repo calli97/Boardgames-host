@@ -22,6 +22,8 @@ export interface BridgeOptions {
   sendMove: (moveId: string, move: Json) => boolean;
   onResize?: (height: number) => void;
   onReady?: () => void;
+  /** El juego terminó de animar y ya muestra el estado `seq`. */
+  onShown?: (seq: number) => void;
 }
 
 export interface InitData {
@@ -80,6 +82,10 @@ export class GameBridge {
         break;
       case "resize":
         this.o.onResize?.(m.height);
+        break;
+      case "shown":
+        // Un seq que todavía no se mandó no puede estar a la vista.
+        if (m.seq <= this.sentSeq) this.o.onShown?.(m.seq);
         break;
     }
   };
