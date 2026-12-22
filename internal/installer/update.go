@@ -59,7 +59,7 @@ func (in *Installer) CheckUpdate(ctx context.Context, id int64) (*Update, error)
 }
 
 // InstallUpdate instala el último release al lado de los que ya están. No
-// toca las versiones viejas: una partida en curso sigue con la suya.
+// toca las versiones viejas: las saca el servidor, que sabe si tienen partidas.
 func (in *Installer) InstallUpdate(ctx context.Context, id int64) (*Update, error) {
 	row, u, err := in.checkUpdate(ctx, id)
 	if err != nil || !u.Available {

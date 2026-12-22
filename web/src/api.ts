@@ -1,5 +1,7 @@
 // Llamadas a la API REST del host (/api). Las cookies de sesión viajan solas.
 
+import type { SavedMatch } from "./protocol";
+
 export interface User {
   id: number;
   username: string;
@@ -36,6 +38,10 @@ export interface InstalledGame {
   name: string;
   inUse: boolean;
   players: { min: number; max: number } | null;
+  /** Partidas sin terminar que se pierden si se borra esta versión. */
+  matches: SavedMatch[];
+  /** La que se está jugando ahora, si es una de ellas. */
+  live?: number;
 }
 
 export interface Endpoint {

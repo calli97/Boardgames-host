@@ -220,3 +220,33 @@ func TestLoadPrefersSameUser(t *testing.T) {
 	delete(s.e.Packages.(pkgs), "counter")
 	s.expectErr(admin, "load_failed", `{"t":"admin.loadMatch","id":%d}`, id)
 }
+
+func TestDropVersionWhilePlaying(t *testing.T) {
+	ctx := context.Background()
+	s := newSavedTable(t)
+	admin, ana := s.join("1", "Nahuel", "admin"), s.join("2", "Ana", "guest")
+	s.choose(admin)
+	s.do(admin, `{"t":"seat.take","seat":0}`)
+	s.do(ana, `{"t":"seat.take","seat":1}`)
+	s.do(admin, `{"t":"admin.start"}`)
+	all, live, err := s.rm.Unfinished(ctx)
+	if err != nil || len(all) != 1 || live != all[0].ID {
+		t.Fatalf("%+v %d %v", all, live, err)
+	}
+	removed := 0
+	remove := func() error { removed++; return nil }
+	if err := s.rm.DropVersion(ctx, "counter", "1.0.0", nil, remove); !errors.Is(err, room.ErrUnconfirmed) || removed != 0 || s.rm.State().Phase != room.PhasePlaying {
+		t.Fatalf("sin confirmar: %v", err)
+	}
+	// Otra versión del mismo juego no toca esta partida.
+	if err := s.rm.DropVersion(ctx, "counter", "0.9.0", nil, remove); err != nil || s.rm.State().Phase != room.PhasePlaying {
+		t.Fatalf("otra versión: %v", err)
+	}
+	if err := s.rm.DropVersion(ctx, "counter", "1.0.0", []int64{live}, remove); err != nil || removed != 2 {
+		t.Fatalf("confirmada: %v", err)
+	}
+	if all, live, _ := s.rm.Unfinished(ctx); len(all) != 0 || live != 0 || s.rm.State().Phase != room.PhaseLobby {
+		t.Fatalf("quedó algo: %+v %d", all, live)
+	}
+	s.expectErr(ana, "wrong_phase", `{"t":"seat.take","seat":0}`)
+}

@@ -145,7 +145,7 @@ table.list .actions button { white-space: nowrap; }
 .narrow .card + .card { margin-top: 16px; }
 
 .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: grid; place-items: center; z-index: 20; padding: 1rem; }
-.modal { background: var(--card); border-radius: var(--radius); padding: 1.25rem; max-width: 28rem; width: 100%; display: flex; flex-direction: column; gap: 0.75rem; }
+.modal { text-align: left; background: var(--card); border-radius: var(--radius); padding: 1.25rem; max-width: 28rem; width: 100%; display: flex; flex-direction: column; gap: 0.75rem; }
 
 .toasts { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 0.5rem; z-index: 30; width: min(28rem, calc(100% - 2rem)); }
 .toast { background: var(--ink); color: var(--bg); padding: 0.7rem 1rem; border-radius: 10px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
@@ -176,3 +176,4 @@ table.list .actions button { white-space: nowrap; }
 .place.taken { border-style: solid; }
 .place .was { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
 .place .now { flex: 1 1 10rem; min-width: 0; }
+.lose-list { max-height: 40vh; overflow-y: auto; }

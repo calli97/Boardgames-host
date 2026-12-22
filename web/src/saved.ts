@@ -8,6 +8,9 @@ export function namesText(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 }
 
+/** Lo que hay que mandar para aceptar que se borren esas partidas. */
+export const deleteMatchesQuery = (ms: SavedMatch[]) => (ms.length ? `?deleteMatches=${ms.map((m) => m.id).join(",")}` : "");
+
 /** Qué falta para seguir la partida guardada; null si ya se puede. */
 export function missingToResume(saved: SavedMatch, seats: Seats, members: Member[]): string | null {
   const n = saved.players.length;

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type CreatedInvite, type InstalledGame, type Invite, type NetInfo, type UpdateInfo, type User } from "../api";
 import { Card, CopyButton, ErrorText, QR } from "../components";
+import { gameKey } from "../games";
+import type { SavedMatch } from "../protocol";
+import { deleteMatchesQuery } from "../saved";
 import { fmtDate } from "../util";
+import { LoseMatches } from "./Saved";
 
 function useLoad<T>(path: string, pick: (d: any) => T, every?: number) {
   const [data, setData] = useState<T | null>(null);
@@ -287,21 +291,36 @@ export function Users({ me }: { me: User }) {
   );
 }
 
-/** Busca si el juego tiene una versión nueva y ofrece instalarla. */
-function GameUpdate({ game, onInstalled }: { game: InstalledGame; onInstalled: () => void }) {
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Lo que se perdería ahora mismo: se vuelve a pedir la lista por si hubo partidas nuevas. */
+async function atRisk(affected: (g: InstalledGame) => boolean): Promise<{ matches: SavedMatch[]; live?: number }> {
+  const { games } = await api<{ games: InstalledGame[] }>("GET", "/admin/games");
+  const hit = games.filter(affected);
+  return { matches: hit.flatMap((g) => g.matches), live: hit.find((g) => g.live)?.live };
+}
+
+/** Busca si el juego tiene una versión nueva y ofrece instalarla en lugar de la que está. */
+function GameUpdate({ game, onDone }: { game: InstalledGame; onDone: () => void }) {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [busy, setBusy] = useState<"" | "check" | "update">("");
   const [error, setError] = useState<string | null>(null);
-  const run = async (what: "check" | "update") => {
+  const [risk, setRisk] = useState<{ matches: SavedMatch[]; live?: number } | null>(null);
+  const run = async (what: "check" | "update", lose: SavedMatch[] = []) => {
     setBusy(what);
     setError(null);
+    setRisk(null);
     try {
-      setInfo(await api<UpdateInfo>("POST", `/admin/games/${game.id}/${what}`));
-      if (what === "update") onInstalled();
+      if (what === "update" && !lose.length) {
+        const r = await atRisk((g) => gameKey(g) === gameKey(game));
+        if (r.matches.length) return setRisk(r);
+      }
+      setInfo(await api<UpdateInfo>("POST", `/admin/games/${game.id}/${what}${deleteMatchesQuery(lose)}`));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errText(e));
     } finally {
       setBusy("");
+      if (what === "update") onDone();
     }
   };
   return (
@@ -313,6 +332,10 @@ function GameUpdate({ game, onInstalled }: { game: InstalledGame; onInstalled: (
       )}
       {info && !info.available && !busy && <span className="muted small">Tenés la última ({info.current}).</span>}
       <ErrorText error={error} />
+      {risk && (
+        <LoseMatches action={`Si actualizás ${game.name || game.repo} a ${info?.latest}`} verb="Actualizar y borrar" {...risk}
+          onConfirm={() => run("update", risk.matches)} onClose={() => setRisk(null)} />
+      )}
     </div>
   );
 }
@@ -344,6 +367,24 @@ export function HostVersion() {
 
 export function Games() {
   const { data, error, reload, setError } = useLoad<InstalledGame[]>("/admin/games", (d) => d.games);
+  const [risk, setRisk] = useState<{ game: InstalledGame; matches: SavedMatch[]; live?: number } | null>(null);
+  const label = (g: InstalledGame) => `${g.name || g.repo} ${g.version}`;
+  const remove = async (g: InstalledGame, lose: SavedMatch[] = []) => {
+    setRisk(null);
+    let failed: string | null = null;
+    try {
+      if (!lose.length) {
+        const r = await atRisk((x) => x.id === g.id);
+        if (r.matches.length) return setRisk({ game: g, ...r });
+        if (!confirm(`¿Borrar ${label(g)}?` + (g.inUse ? " Está elegido en la Sala: vuelve al inicio." : ""))) return;
+      }
+      await api("DELETE", `/admin/games/${g.id}${deleteMatchesQuery(lose)}`);
+    } catch (e) {
+      failed = errText(e);
+    }
+    await reload();
+    if (failed) setError(failed);
+  };
   return (
     <Card title="Juegos instalados">
       <ErrorText error={error} />
@@ -357,22 +398,24 @@ export function Games() {
             {data.map((g, i) => (
               <tr key={g.id}>
                 <td>{g.name || g.repo}<div className="muted small">{g.owner}/{g.repo} · {fmtDate(g.installedAt)}</div></td>
-                <td title={"SHA-256 " + g.sha256}>{g.version}</td>
+                <td title={"SHA-256 " + g.sha256}>
+                  {g.version}
+                  {g.matches.length > 0 && <div className="muted small">{g.matches.length === 1 ? "1 partida" : `${g.matches.length} partidas`} sin terminar</div>}
+                </td>
                 <td className="actions">
                   {/* Un botón por juego, en la versión instalada más reciente. */}
-                  {data.findIndex((x) => x.owner === g.owner && x.repo === g.repo) === i && <GameUpdate game={g} onInstalled={reload} />}
-                  {g.inUse ? <span className="muted small">en uso</span> : (
-                    <button className="link danger" onClick={async () => {
-                      if (!confirm(`¿Borrar ${g.name || g.repo} ${g.version}?`)) return;
-                      await api("DELETE", `/admin/games/${g.id}`).catch((e) => setError(e.message));
-                      reload();
-                    }}>Borrar</button>
-                  )}
+                  {data.findIndex((x) => x.owner === g.owner && x.repo === g.repo) === i && <GameUpdate game={g} onDone={reload} />}
+                  {g.inUse && <span className="muted small">en uso</span>}
+                  <button className="link danger" aria-label={`Borrar ${label(g)}`} onClick={() => remove(g)}>Borrar</button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {risk && (
+        <LoseMatches action={`Si borrás ${label(risk.game)}`} verb="Borrar el juego y" matches={risk.matches} live={risk.live}
+          onConfirm={() => remove(risk.game, risk.matches)} onClose={() => setRisk(null)} />
       )}
     </Card>
   );

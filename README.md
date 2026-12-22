@@ -58,8 +58,9 @@ Un `bgh` se niega a abrir una base que ya migró una versión más nueva.
 Con Docker: `docker compose pull && docker compose up -d`.
 
 **Juegos:** en el panel del admin, "Buscar versión nueva" al lado de cada juego
-mira el último release y ofrece instalarlo. Se instala al lado de la versión
-anterior, también con una partida en curso, que sigue con la suya.
+mira el último release y ofrece instalarlo en lugar de la versión anterior. Si
+el juego tiene partidas sin terminar, primero avisa cuáles se van a perder, y
+recién las borra cuando la versión nueva ya quedó instalada.
 
 ### Docker (opcional)
 
@@ -331,8 +332,8 @@ Puede haber varias por juego. Las maneja solo el admin:
   admin puede poner a cualquiera en cualquier lugar; el que él tocó ya no se
   asigna solo.
 - Sigue con la versión del juego con la que se jugaba, aunque haya una más
-  nueva instalada. Por eso esa versión no se puede borrar mientras tenga
-  partidas guardadas.
+  nueva instalada. Por eso al borrar esa versión, o al actualizar el juego, se
+  pierden sus partidas: el panel las muestra y pide confirmarlo.
 
 API de admin: `GET /api/admin/matches?game=usuario/repo` y
 `DELETE /api/admin/matches/{id}` (409 si está abierta en la sala).
@@ -375,9 +376,11 @@ Para autores de juegos: `bgh validate dist/` (o el `.zip` del release) hace
 los mismos controles que la instalación y además carga `logic.js` en goja y
 corre `setup`, `view` y `status` para cada cantidad de jugadores.
 
-API de admin: `GET /api/admin/games` (instalados, con `inUse`; de cada juego,
-la versión más nueva primero) y
-`DELETE /api/admin/games/{id}` (409 si una partida o la sala usa esa versión).
+API de admin: `GET /api/admin/games` (instalados, con `inUse` y sus
+partidas sin terminar en `matches`; de cada juego, la versión más nueva
+primero), `DELETE /api/admin/games/{id}` y `POST /api/admin/games/{id}/update`.
+Los dos últimos responden 409 si se perdería alguna partida que no está en
+`?deleteMatches=ID,ID`. Si la sala usaba esa versión, vuelve al inicio.
 
 ## Front (`web/`)
 

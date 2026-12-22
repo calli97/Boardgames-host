@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { Card, ErrorText, swatch } from "../components";
+import { Card, ErrorText, Modal, swatch } from "../components";
 import type { Player, SavedMatch } from "../protocol";
 import { namesText } from "../saved";
 import type { RoomApi } from "../useRoom";
@@ -58,6 +58,38 @@ export function SavedMatches({ r, repo }: { r: RoomApi; repo: string }) {
         })}
       </ul>
     </div>
+  );
+}
+
+/** Aviso antes de borrar o actualizar un juego que tiene partidas sin terminar. */
+export function LoseMatches({ action, verb, matches, live, onConfirm, onClose }: {
+  action: string; // "Si actualizás X a v2"
+  verb: string; // "Actualizar y borrar"
+  matches: SavedMatch[];
+  live?: number;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const one = matches.length === 1;
+  return (
+    <Modal title={one ? "Vas a perder una partida guardada" : `Vas a perder ${matches.length} partidas guardadas`} onClose={onClose}>
+      <p>{action}, {one ? "esta partida se borra" : "estas partidas se borran"} y no se {one ? "puede" : "pueden"} recuperar:</p>
+      <ul className="saved-list lose-list">
+        {matches.map((m) => (
+          <li key={m.id} className="saved-item">
+            <div className="game-info">
+              <b>{namesText(m.players.map((p) => p.name))}</b>
+              <span className="muted small">Jugada el {fmtDate(m.updatedAt)} · {details(m)}</span>
+              {m.id === live && <span className="error small">Se está jugando ahora: se corta para todos.</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="row end wrap">
+        <button className="secondary" autoFocus onClick={onClose}>Cancelar</button>
+        <button className="danger" onClick={onConfirm}>{verb} {one ? "la partida" : "las partidas"}</button>
+      </div>
+    </Modal>
   );
 }
 

@@ -689,9 +689,13 @@ func (r *Room) sendMatchState(ctx context.Context, c *Client) {
 }
 
 // UsesGame dice si la sala tiene cargada esa versión del juego (eligiéndola,
-// configurándola o jugando), para no borrarla de abajo.
+// configurándola o jugando).
 func (r *Room) UsesGame(key, version string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.usesGame(key, version)
+}
+
+func (r *Room) usesGame(key, version string) bool {
 	return r.pkg != nil && r.phase != PhaseLobby && r.pkg.Key() == key && r.pkg.Manifest.Version == version
 }

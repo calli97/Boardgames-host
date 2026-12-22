@@ -66,11 +66,6 @@ func New(cfg Config) http.Handler {
 		r.Get(netcheck.ProbePath, netcheck.NonceHandler(cfg.ProbeNonce))
 	}
 
-	var inUse func(key, version string) bool
-	if cfg.Room != nil {
-		inUse = cfg.Room.UsesGame
-	}
-
 	r.Route("/api", func(r chi.Router) {
 		r.Use(middleware.SetHeader("Cache-Control", "no-store"))
 		r.Get("/health", handleHealth)
@@ -103,10 +98,10 @@ func New(cfg Config) http.Handler {
 						r.Delete("/matches/{id}", deleteMatch(cfg.Room))
 					}
 					if cfg.Games != nil {
-						r.Get("/games", listGames(cfg.Games, inUse))
-						r.Delete("/games/{id}", deleteGame(cfg.Games, inUse))
+						r.Get("/games", listGames(cfg.Games, cfg.Room))
+						r.Delete("/games/{id}", deleteGame(cfg.Games, cfg.Room))
 						r.Post("/games/{id}/check", checkGame(cfg.Games))
-						r.Post("/games/{id}/update", updateGame(cfg.Games))
+						r.Post("/games/{id}/update", updateGame(cfg.Games, cfg.Room))
 					}
 				})
 				if cfg.NetInfo != nil {

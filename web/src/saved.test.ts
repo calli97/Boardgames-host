@@ -1,10 +1,15 @@
 import { expect, test } from "vitest";
 import type { Member, SavedMatch } from "./protocol";
-import { missingToResume, namesText } from "./saved";
+import { deleteMatchesQuery, missingToResume, namesText } from "./saved";
 
 test("nombres de una partida", () => {
   expect(namesText(["Ana"])).toBe("Ana");
   expect(namesText(["Ana", "Beto", "Caro"])).toBe("Ana, Beto y Caro");
+});
+
+test("las partidas que se aceptan perder van por id", () => {
+  expect(deleteMatchesQuery([])).toBe("");
+  expect(deleteMatchesQuery([{ id: 3 }, { id: 5 }] as SavedMatch[])).toBe("?deleteMatches=3,5");
 });
 
 test("qué falta para seguir una partida guardada", () => {
