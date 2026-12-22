@@ -1,4 +1,4 @@
-// Copiado de boardgame-sdk@1a97f4a (common.ts) por scripts/sync-protocol.sh. No editar acá.
+// Copiado de boardgame-sdk@a08720b (common.ts) por scripts/sync-protocol.sh. No editar acá.
 /** Identificador estable de un jugador dentro de una partida (lo asigna el host). */
 export type PlayerID = string;
 

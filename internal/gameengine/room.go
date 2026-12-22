@@ -10,21 +10,22 @@ import (
 // ForRoom adapta el Engine a la interfaz room.Engine.
 func (e *Engine) ForRoom() room.Engine { return roomEngine{e} }
 
-type roomEngine struct{ e *Engine }
+// roomEngine solo cambia los métodos que devuelven *Match: un *Match nil no
+// tiene que llegar a la sala como un room.Match distinto de nil.
+type roomEngine struct{ *Engine }
 
 func (r roomEngine) NewMatch(ctx context.Context, pkg *game.Package, players []game.Player, options game.OptionValues, userIDs map[string]string) (room.Match, error) {
-	m, err := r.e.NewMatch(ctx, pkg, players, options, userIDs)
+	m, err := r.Engine.NewMatch(ctx, pkg, players, options, userIDs)
 	if err != nil {
 		return nil, err
 	}
 	return m, nil
 }
 
-// RestoreInto retoma la última partida en curso y la pone en la sala.
-func (e *Engine) RestoreInto(ctx context.Context, rm *room.Room) error {
-	res, err := e.ResumeActive(ctx)
+func (r roomEngine) Resume(ctx context.Context, id int64, players []game.Player, userIDs map[string]string) (room.Match, error) {
+	m, err := r.Engine.Resume(ctx, id, players, userIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return rm.Restore(res.Package, res.Match.Players(), res.UserIDs, res.Options, res.Match)
+	return m, nil
 }

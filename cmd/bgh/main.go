@@ -186,7 +186,7 @@ func cmdStart(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	engine := &gameengine.Engine{DB: g, Logger: logger, Packages: inst}
 	rm := room.New(room.Config{Installer: inst, Engine: engine.ForRoom(), ServerVersion: version.Version, Logger: logger})
 	if err := engine.RestoreInto(ctx, rm); err != nil && !errors.Is(err, gameengine.ErrNoActive) {
-		logger.Warn("no se pudo retomar la partida en curso", "err", err)
+		logger.Warn("no se pudo preparar la partida que estaba en curso", "err", err)
 	}
 
 	nonce := netcheck.NewNonce()

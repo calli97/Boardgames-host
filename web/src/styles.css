@@ -32,6 +32,7 @@
 body { margin: 0; min-height: 100vh; }
 h1, h2 { margin: 0 0 0.5rem; }
 h2 { font-size: 1.05rem; }
+h3 { font-size: 0.95rem; margin: 0; }
 p { margin: 0.25rem 0; }
 code { font-size: 0.9em; overflow-wrap: anywhere; }
 
@@ -167,3 +168,11 @@ table.list .actions button { white-space: nowrap; }
 .game-item.current { border-color: var(--accent); }
 .game-info { flex: 1; min-width: 10rem; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .game-item select { width: auto; }
+
+.saved-list, .places { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.saved-item { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem; }
+.saved-item .game-info { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.place { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; border: 1px dashed var(--line); border-radius: 10px; padding: 0.5rem; }
+.place.taken { border-style: solid; }
+.place .was { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+.place .now { flex: 1 1 10rem; min-width: 0; }

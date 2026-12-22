@@ -203,20 +203,28 @@ func TestDeterminismAndResume(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		_, _ = d.Move(ctx, d.Status().ActivePlayers[0], json.RawMessage(moves[i]))
 	}
-	res, err := e4.ResumeActive(ctx)
+	users := map[string]string{"p1": "1", "p2": "2"}
+	res, err := e4.Resume(ctx, d.ID(), players3[:2], users)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Match.Seq() != 2 || res.Options["meta"] != 100.0 {
-		t.Fatalf("retomada: seq %d", res.Match.Seq())
+	if res.Seq() != 2 || res.ctx.Options.(game.OptionValues)["meta"] != 100.0 {
+		t.Fatalf("retomada: seq %d", res.Seq())
 	}
-	play(e4, res.Match, 3)
-	if string(res.Match.state) != string(a.state) {
-		t.Fatalf("retomada distinta:\n%s\n%s", res.Match.state, a.state)
+	play(e4, res, 3)
+	if string(res.state) != string(a.state) {
+		t.Fatalf("retomada distinta:\n%s\n%s", res.state, a.state)
+	}
+	// Siempre con la misma cantidad de jugadores y los mismos lugares.
+	if _, err := e4.Resume(ctx, d.ID(), players3, users); err == nil {
+		t.Fatal("siguió con otra cantidad de jugadores")
+	}
+	if _, err := e4.Resume(ctx, d.ID(), []game.Player{players3[1], players3[0]}, users); err == nil {
+		t.Fatal("siguió con los lugares cambiados")
 	}
 	// Una partida cancelada no se retoma.
-	_ = res.Match.Abort(ctx)
-	if _, err := e4.ResumeActive(ctx); !errors.Is(err, ErrNoActive) {
+	_ = res.Abort(ctx)
+	if _, err := e4.Resume(ctx, d.ID(), players3[:2], users); !errors.Is(err, ErrNoSaved) {
 		t.Fatalf("cancelada: %v", err)
 	}
 }

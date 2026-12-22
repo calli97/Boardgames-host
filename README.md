@@ -44,7 +44,8 @@ bgh update --rollback    # vuelve a la versión y la base del último backup
 guarda el binario y la base en `<datos>/backups/` (quedan los últimos 5),
 reemplaza `bgh`, arranca y espera a que el host conteste. Si la versión nueva
 no arranca, vuelve sola al binario y la base de antes. Una partida en curso se
-corta unos segundos y sigue donde estaba. Si el servicio es de sistema, va con
+corta unos segundos y queda preparada en la Sala: el admin la sigue con
+"Continuar partida". Si el servicio es de sistema, va con
 `sudo`. Si el host corre con `bgh start` en una terminal, hay que cerrarlo
 antes. `--rollback` pierde lo que pasó después del backup; correrlo otra vez lo
 deshace. El certificado y los juegos instalados no se tocan.
@@ -283,6 +284,10 @@ Los mensajes son JSON con un campo `t` y están definidos en
   los que llegan reciben los últimos 50.
 - Asientos (`seat.take` con color opcional, `seat.leave`) mientras se
   configura; colores y opciones se validan contra el manifest del juego.
+- Partidas guardadas: `admin.loadMatch` prepara una (la sala queda en
+  `configuring` con `saved` y sus lugares), `admin.assignSeat` cambia quién va
+  en cada lugar, `admin.start` la sigue y `admin.saveAndLeave` deja la actual
+  guardada y vuelve al lobby.
 - Al empezar, los asientos se renumeran 0..n-1 y los jugadores son `p1..pn`.
   Cada conexión recibe solo su vista (`match.state`); los espectadores, la
   vista pública.
@@ -306,11 +311,31 @@ en el host con [goja](https://github.com/dop251/goja), JavaScript en Go puro.
   rechaza, el generador vuelve atrás), así la semilla más la lista de jugadas
   reproducen la partida exacta.
 - Se guarda en la base (`matches`, `match_moves`) después de cada jugada
-  aceptada. Al reiniciar, `bgh start` retoma la partida en curso con el
-  `logic.js` de la versión instalada.
+  aceptada, así que apagar el host no pierde nada.
 - La sala valida que el que mueve sea un jugador activo según `status`, y
   cada conexión recibe `view(state, suJugador)`; los espectadores,
   `view(state, null)`.
+
+### Partidas guardadas
+
+Puede haber varias por juego. Las maneja solo el admin:
+
+- "Guardar y salir" deja la partida para otro día; "Terminar sin guardar" la da
+  por perdida. Si se apaga el host en plena partida, al arrancar queda
+  preparada en la Sala.
+- Al elegir un juego, la Sala muestra sus partidas guardadas, cada una con los
+  jugadores y la fecha en que se jugó, para cargar una o borrarla.
+- Se sigue solo con la misma cantidad de jugadores que tenía, todos conectados.
+  Vale para todos los juegos.
+- Quien entra con el mismo usuario o el mismo nombre va solo a su lugar. El
+  admin puede poner a cualquiera en cualquier lugar; el que él tocó ya no se
+  asigna solo.
+- Sigue con la versión del juego con la que se jugaba, aunque haya una más
+  nueva instalada. Por eso esa versión no se puede borrar mientras tenga
+  partidas guardadas.
+
+API de admin: `GET /api/admin/matches?game=usuario/repo` y
+`DELETE /api/admin/matches/{id}` (409 si está abierta en la sala).
 
 ### Instalar juegos (`internal/installer`)
 

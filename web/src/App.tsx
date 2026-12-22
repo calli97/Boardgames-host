@@ -8,6 +8,7 @@ import { Chat } from "./screens/Chat";
 import { GameView, Results } from "./screens/GameView";
 import { Join } from "./screens/Join";
 import { GameSetup, Members, Seats } from "./screens/Lobby";
+import { SavedSeats } from "./screens/Saved";
 import { Login } from "./screens/Login";
 import { useShownStatus } from "./shown";
 import { useRoom } from "./useRoom";
@@ -173,7 +174,7 @@ function RoomPage({ me, onLoggedOut, path }: { me: User; onLoggedOut: () => void
           <div className="grid">
             <div className="col">
               <GameSetup r={r} />
-              <Seats r={r} />
+              {phase === "configuring" && r.room?.saved ? <SavedSeats r={r} saved={r.room.saved} /> : <Seats r={r} />}
               {inGame && <button onClick={() => go("partida")}>Ver la partida</button>}
             </div>
             <div className="col">

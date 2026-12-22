@@ -21,9 +21,13 @@ func TestErrorCodesInProtocol(t *testing.T) {
 	for _, c := range regexp.MustCompile(`"([a-z_]+)"`).FindAllSubmatch(m[1], -1) {
 		known[string(c[1])] = true
 	}
-	src, err := os.ReadFile("room.go")
-	if err != nil {
-		t.Fatal(err)
+	var src []byte
+	for _, f := range []string{"room.go", "saved.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = append(src, b...)
 	}
 	for _, c := range regexp.MustCompile(`(?:sendErr\(c, |Code: )"([a-z_]+)"`).FindAllSubmatch(src, -1) {
 		if !known[string(c[1])] {

@@ -17,7 +17,7 @@ import (
 	"github.com/calli97/Boardgames-host/internal/game"
 )
 
-// PackageSource consigue un juego instalado (para retomar partidas).
+// PackageSource consigue un juego instalado (para cargar partidas guardadas).
 type PackageSource interface {
 	Package(ctx context.Context, gameID, version string) (*game.Package, error)
 }
@@ -26,7 +26,7 @@ type PackageSource interface {
 type Engine struct {
 	DB       *gorm.DB
 	Logger   *slog.Logger
-	Packages PackageSource // nil = no se pueden retomar partidas
+	Packages PackageSource // nil = no se pueden cargar partidas
 	Timeout  time.Duration
 	MaxState int
 	// Seed genera la semilla de cada partida; nil = crypto/rand.
@@ -260,6 +260,10 @@ func (m *Match) View(_ context.Context, viewer string) (json.RawMessage, error) 
 	return m.rt.Call("view", m.ctx, nil, m.state, v)
 }
 
+// Park deja la partida guardada y fuera de la sala. El estado ya está en la
+// base: se guarda en cada jugada.
+func (m *Match) Park(ctx context.Context) error { return m.e.Park(ctx, m.row.ID) }
+
 // Abort marca la partida como cancelada.
 func (m *Match) Abort(ctx context.Context) error {
 	if m.row.Phase != db.MatchPlaying {
@@ -272,53 +276,4 @@ func (m *Match) Abort(ctx context.Context) error {
 		m.row.Phase = db.MatchAborted
 	}
 	return err
-}
-
-// Resumed es una partida retomada desde la base.
-type Resumed struct {
-	Match   *Match
-	Package *game.Package
-	Options game.OptionValues
-	UserIDs map[string]string // playerID → userID
-}
-
-// ErrNoActive: no hay partida para retomar.
-var ErrNoActive = errors.New("no hay partida en curso")
-
-// ResumeActive carga la última partida en curso (al reiniciar el host).
-func (e *Engine) ResumeActive(ctx context.Context) (*Resumed, error) {
-	var row db.Match
-	err := e.DB.WithContext(ctx).Where("phase = ?", db.MatchPlaying).Order("id DESC").First(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrNoActive
-	}
-	if err != nil {
-		return nil, err
-	}
-	if e.Packages == nil {
-		return nil, errors.New("no hay de dónde cargar el juego para retomar la partida")
-	}
-	pkg, err := e.Packages.Package(ctx, row.GameID, row.GameVersion)
-	if err != nil {
-		return nil, fmt.Errorf("juego %s %s: %w", row.GameID, row.GameVersion, err)
-	}
-	rt, err := e.runtime(pkg)
-	if err != nil {
-		return nil, err
-	}
-	var players []game.Player
-	var options game.OptionValues
-	var users map[string]string
-	var status game.Status
-	if err := errors.Join(json.Unmarshal([]byte(row.Players), &players), json.Unmarshal([]byte(row.Options), &options),
-		json.Unmarshal([]byte(row.UserIDs), &users), json.Unmarshal([]byte(row.Status), &status)); err != nil {
-		return nil, fmt.Errorf("partida %d dañada: %w", row.ID, err)
-	}
-	rng := &mrand.ChaCha8{}
-	if err := rng.UnmarshalBinary(row.RNGState); err != nil {
-		return nil, fmt.Errorf("partida %d: generador: %w", row.ID, err)
-	}
-	m := &Match{e: e, rt: rt, row: row, ctx: ViewCtx{Players: players, Options: options}, rng: rng,
-		state: json.RawMessage(row.State), status: status, players: players}
-	return &Resumed{Match: m, Package: pkg, Options: options, UserIDs: users}, nil
 }

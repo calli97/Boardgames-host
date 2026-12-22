@@ -52,7 +52,10 @@ type fakeMatch struct {
 	aborted bool
 }
 
-type fakeEngine struct{ last *fakeMatch }
+type fakeEngine struct {
+	Engine // las partidas guardadas se prueban en gameengine, con la base
+	last   *fakeMatch
+}
 
 func (e *fakeEngine) NewMatch(_ context.Context, _ *game.Package, players []game.Player, opts game.OptionValues, _ map[string]string) (Match, error) {
 	e.last = &fakeMatch{players: players, meta: int(opts["meta"].(float64))}
@@ -86,6 +89,8 @@ func (m *fakeMatch) Status() game.Status {
 	return game.Status{Phase: "playing", ActivePlayers: []string{m.players[m.turn].ID}}
 }
 func (m *fakeMatch) Seq() int                    { return m.seq }
+func (m *fakeMatch) ID() int64                   { return 1 }
+func (m *fakeMatch) Park(context.Context) error  { return nil }
 func (m *fakeMatch) Abort(context.Context) error { m.aborted = true; return nil }
 
 // ── helpers ───────────────────────────────────────────────────

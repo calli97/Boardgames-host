@@ -187,7 +187,8 @@ func Backup(ctx context.Context, dataDir, dst string) error {
 	return nil
 }
 
-// HasActiveMatch dice si hay una partida en curso guardada, sin migrar.
+// HasActiveMatch dice si hay una partida en curso en la sala, sin migrar. Las
+// que el admin dejó guardadas para otro día no cuentan.
 func HasActiveMatch(ctx context.Context, dataDir string) (bool, error) {
 	g, err := openNoMigrate(filepath.Join(dataDir, FileName))
 	if err != nil {
@@ -198,7 +199,11 @@ func HasActiveMatch(ctx context.Context, dataDir string) (bool, error) {
 		return false, nil
 	}
 	var n int64
-	err = g.WithContext(ctx).Model(&Match{}).Where("phase = ?", MatchPlaying).Count(&n).Error
+	q := g.WithContext(ctx).Model(&Match{}).Where("phase = ?", MatchPlaying)
+	if g.Migrator().HasColumn(&Match{}, "parked") {
+		q = q.Where("parked = ?", false)
+	}
+	err = q.Count(&n).Error
 	return n > 0, err
 }
 
@@ -235,6 +240,8 @@ type Match struct {
 	CreatedAt   time.Time  `gorm:"column:created_at"`
 	UpdatedAt   time.Time  `gorm:"column:updated_at"`
 	FinishedAt  *time.Time `gorm:"column:finished_at"`
+	// Parked: sin terminar, pero ya no está en la sala (el admin la dejó guardada).
+	Parked bool `gorm:"column:parked"`
 }
 
 func (Match) TableName() string { return "matches" }

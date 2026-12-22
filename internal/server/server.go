@@ -98,6 +98,10 @@ func New(cfg Config) http.Handler {
 					if cfg.LatestHost != nil {
 						r.Post("/host/check", checkHost(cfg.LatestHost))
 					}
+					if cfg.Room != nil {
+						r.Get("/matches", listMatches(cfg.Room))
+						r.Delete("/matches/{id}", deleteMatch(cfg.Room))
+					}
 					if cfg.Games != nil {
 						r.Get("/games", listGames(cfg.Games, inUse))
 						r.Delete("/games/{id}", deleteGame(cfg.Games, inUse))

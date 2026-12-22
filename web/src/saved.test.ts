@@ -1,0 +1,19 @@
+import { expect, test } from "vitest";
+import type { Member, SavedMatch } from "./protocol";
+import { missingToResume, namesText } from "./saved";
+
+test("nombres de una partida", () => {
+  expect(namesText(["Ana"])).toBe("Ana");
+  expect(namesText(["Ana", "Beto", "Caro"])).toBe("Ana, Beto y Caro");
+});
+
+test("qué falta para seguir una partida guardada", () => {
+  const p = (n: number, name: string) => ({ id: `p${n}`, name, seat: n - 1 });
+  const saved = { id: 1, players: [p(1, "Ana"), p(2, "Beto"), p(3, "Caro")] } as SavedMatch;
+  const seat = (n: number, name: string) => ({ ...p(n, name), userId: String(n) });
+  const member = (n: number, online: boolean) => ({ userId: String(n), online }) as Member;
+  expect(missingToResume(saved, [seat(1, "Ana")], [member(1, true)])).toContain("faltan ocupar 2 lugares");
+  const all = [seat(1, "Ana"), seat(2, "Beto"), seat(3, "Caro")];
+  expect(missingToResume(saved, all, [member(1, true), member(2, false), member(3, true)])).toContain("Falta: Beto");
+  expect(missingToResume(saved, all, [1, 2, 3].map((n) => member(n, true)))).toBeNull();
+});

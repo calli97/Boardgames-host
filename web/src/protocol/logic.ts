@@ -1,4 +1,4 @@
-// Copiado de boardgame-sdk@1a97f4a (logic.ts) por scripts/sync-protocol.sh. No editar acá.
+// Copiado de boardgame-sdk@a08720b (logic.ts) por scripts/sync-protocol.sh. No editar acá.
 import type { GameStatus, Json, MoveResult, Player, PlayerID } from "./common.js";
 import type { OptionValues } from "./manifest.js";
 

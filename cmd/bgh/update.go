@@ -150,7 +150,7 @@ func cmdUpdate(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		if active && *rollback {
 			fmt.Fprintln(stdout, "Ojo: hay una partida en curso; vuelve a como estaba en el backup, o se pierde si empezó después.")
 		} else if active {
-			fmt.Fprintln(stdout, "Ojo: hay una partida en curso. Se corta unos segundos y sigue donde estaba.")
+			fmt.Fprintln(stdout, "Ojo: hay una partida en curso. Se corta unos segundos y queda preparada en la Sala: el admin la sigue con \"Continuar partida\".")
 		} else {
 			fmt.Fprintln(stdout, "El host se reinicia: se corta unos segundos.")
 		}

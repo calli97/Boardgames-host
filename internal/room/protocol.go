@@ -56,6 +56,8 @@ type State struct {
 	InstallProgress *float64          `json:"installProgress,omitempty"`
 	Seats           *[]Seat           `json:"seats,omitempty"`
 	Options         game.OptionValues `json:"options,omitempty"`
+	// Saved: la partida guardada que se está preparando (en configuring).
+	Saved *SavedMatch `json:"saved,omitempty"`
 }
 
 // clientMsg es la unión de ClientMessage.
@@ -68,6 +70,8 @@ type clientMsg struct {
 	Tag     string            `json:"tag"`
 	Confirm bool              `json:"confirmNewAuthor"`
 	Options game.OptionValues `json:"options"`
+	ID      int64             `json:"id"`
+	UserID  string            `json:"userId"`
 	MoveID  string            `json:"moveId"`
 	Move    json.RawMessage   `json:"move"`
 }

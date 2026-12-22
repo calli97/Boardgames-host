@@ -44,7 +44,7 @@ var (
 	ErrBadRepo   = errors.New(`repo inválido: usá "usuario/repo" o la URL de GitHub`)
 	ErrNoRelease = errors.New("el repo no tiene un release con ese tag (o no tiene releases)")
 	ErrNoZip     = errors.New("el release no tiene un .zip con boardgame.json en la raíz")
-	ErrInUse     = errors.New("hay una partida en curso con esa versión del juego")
+	ErrInUse     = errors.New("hay una partida en curso o guardada con esa versión del juego")
 )
 
 // Installer implementa room.Installer.
@@ -533,7 +533,7 @@ func (in *Installer) List(ctx context.Context) ([]db.Game, error) {
 	return out, err
 }
 
-// Remove borra una versión instalada si no la usa una partida en curso.
+// Remove borra una versión instalada si no la usa una partida en curso ni una guardada.
 func (in *Installer) Remove(ctx context.Context, id int64) error {
 	var row db.Game
 	if err := in.DB.WithContext(ctx).First(&row, id).Error; err != nil {

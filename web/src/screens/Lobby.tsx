@@ -3,6 +3,8 @@ import { api, type InstalledGame } from "../api";
 import { Card, ErrorText, Modal, swatch } from "../components";
 import { gameKey, groupGames, playersText } from "../games";
 import type { GameInfo, GameOption, OptionValues } from "../protocol";
+import { missingToResume } from "../saved";
+import { SavedMatches, SavedSummary } from "./Saved";
 import type { RoomApi } from "../useRoom";
 
 const phaseText: Record<string, string> = {
@@ -153,6 +155,8 @@ export function GameSetup({ r }: { r: RoomApi }) {
   const room = r.room;
   const admin = r.you?.role === "admin";
   if (!room) return null;
+  const saved = room.phase === "configuring" ? room.saved : undefined;
+  const missing = saved ? missingToResume(saved, room.seats ?? [], room.members) : null;
   const g: GameInfo | undefined = room.game;
   return (
     <Card title="Juego" actions={<span className="muted small">{phaseText[room.phase]}</span>}>
@@ -170,21 +174,35 @@ export function GameSetup({ r }: { r: RoomApi }) {
             {g.repo && <span className="muted small"> · {g.repo}</span>}
           </p>
           {g.description && <p className="muted">{g.description}</p>}
+          {saved && <SavedSummary saved={saved} />}
+          {admin && room.phase === "configuring" && !saved && g.repo && <SavedMatches r={r} repo={g.repo} />}
           {room.phase === "configuring" && (
-            <OptionsForm defs={g.optionDefs ?? []} values={room.options ?? {}} editable={admin}
-              onChange={(v) => r.send({ t: "admin.setOptions", options: v })} />
+            <>
+              {!saved && <h3>Partida nueva</h3>}
+              <OptionsForm defs={g.optionDefs ?? []} values={room.options ?? {}} editable={admin && !saved}
+                onChange={(v) => r.send({ t: "admin.setOptions", options: v })} />
+            </>
           )}
+          {saved && missing && <p className="hint">{missing}</p>}
         </div>
       )}
       {admin && room.phase === "configuring" && (
         <details>
-          <summary>Cambiar de juego</summary>
+          <summary>{saved ? "Empezar una nueva o cambiar de juego" : "Cambiar de juego"}</summary>
           <ChooseGame r={r} />
         </details>
       )}
       {admin && room.phase !== "lobby" && (
         <div className="row wrap">
-          {room.phase === "configuring" && (
+          {saved && (
+            <button disabled={missing !== null || r.status !== "open"} onClick={() => r.send({ t: "admin.start" })}>
+              Continuar partida
+            </button>
+          )}
+          {room.phase === "playing" && (
+            <button onClick={() => r.send({ t: "admin.saveAndLeave" })}>Guardar y salir</button>
+          )}
+          {room.phase === "configuring" && !saved && (
             <button
               disabled={!g || (room.seats?.length ?? 0) < g.players.min || (room.seats?.length ?? 0) > g.players.max}
               onClick={() => r.send({ t: "admin.start" })}
@@ -192,10 +210,10 @@ export function GameSetup({ r }: { r: RoomApi }) {
               Empezar partida
             </button>
           )}
-          <button className="danger" onClick={() => {
-            if (room.phase !== "playing" || confirm("¿Cancelar la partida en curso? Se pierde.")) r.send({ t: "admin.abort" });
+          <button className={saved ? "secondary" : "danger"} onClick={() => {
+            if (room.phase !== "playing" || confirm("¿Terminar la partida sin guardarla? Se pierde. Para seguirla otro día usá \"Guardar y salir\".")) r.send({ t: "admin.abort" });
           }}>
-            {room.phase === "installing" ? "Cancelar instalación" : room.phase === "results" ? "Volver al lobby" : "Cancelar partida"}
+            {room.phase === "installing" ? "Cancelar instalación" : room.phase === "results" ? "Volver al lobby" : saved ? "Volver sin continuar" : room.phase === "playing" ? "Terminar sin guardar" : "Cancelar partida"}
           </button>
         </div>
       )}
@@ -211,7 +229,7 @@ function InstalledGames({ r, groups, onChoose }: { r: RoomApi; groups: Installed
       {groups.map((versions) => {
         const key = gameKey(versions[0]);
         const g = versions.find((v) => v.version === picked[key]) ?? versions[0];
-        const current = r.room?.game?.repo === key && r.room.game.version === g.version;
+        const current = !r.room?.saved && r.room?.game?.repo === key && r.room.game.version === g.version;
         const name = g.name || g.repo;
         return (
           <li key={key} className={"game-item" + (current ? " current" : "")}>

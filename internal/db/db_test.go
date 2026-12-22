@@ -130,6 +130,18 @@ func TestNewerDatabaseAndBackup(t *testing.T) {
 	if on, err := HasActiveMatch(ctx, dir); err != nil || on {
 		t.Fatalf("sin partidas: %v %v", on, err)
 	}
+	// Una partida en la sala cuenta como en curso; una guardada para otro día, no.
+	m := &Match{RNGState: []byte{1}, Phase: MatchPlaying}
+	if err := g.Create(m).Error; err != nil {
+		t.Fatal(err)
+	}
+	if on, err := HasActiveMatch(ctx, dir); err != nil || !on {
+		t.Fatalf("en curso: %v %v", on, err)
+	}
+	g.Model(m).Update("parked", true)
+	if on, err := HasActiveMatch(ctx, dir); err != nil || on {
+		t.Fatalf("guardada: %v %v", on, err)
+	}
 	// Una migración que este binario no conoce: no se abre.
 	if err := g.Exec("INSERT INTO goose_db_version (version_id, is_applied) VALUES (9999, 1)").Error; err != nil {
 		t.Fatal(err)

@@ -3,7 +3,6 @@ package room
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -38,6 +37,15 @@ type AuthorChecker interface {
 type Engine interface {
 	// userIDs: playerID → userID, para guardar con la partida y poder retomarla.
 	NewMatch(ctx context.Context, pkg *game.Package, players []game.Player, options game.OptionValues, userIDs map[string]string) (Match, error)
+
+	// Partidas guardadas (ver saved.go).
+	ListSaved(ctx context.Context, gameKey string) ([]SavedMatch, error)
+	LoadSaved(ctx context.Context, id int64) (*LoadedMatch, error)
+	// Resume sigue la partida id; players son sus mismos lugares, quizás con otra gente.
+	Resume(ctx context.Context, id int64, players []game.Player, userIDs map[string]string) (Match, error)
+	// Park la deja guardada fuera de la sala: no se prepara sola al arrancar.
+	Park(ctx context.Context, id int64) error
+	DeleteSaved(ctx context.Context, id int64) error
 }
 
 // Match es una partida en curso. Los métodos no se llaman en paralelo (la
@@ -50,6 +58,10 @@ type Match interface {
 	View(ctx context.Context, viewer string) (json.RawMessage, error)
 	Status() game.Status
 	Seq() int
+	// ID identifica la partida guardada.
+	ID() int64
+	// Park la deja guardada para seguirla otro día.
+	Park(ctx context.Context) error
 	// Abort termina la partida sin resultado.
 	Abort(ctx context.Context) error
 }
@@ -120,6 +132,9 @@ type Room struct {
 	options  game.OptionValues
 	match    Match
 	players  map[string]string // userID → playerID durante la partida
+
+	saved *LoadedMatch // partida guardada que se está preparando
+	fixed map[int]bool // lugares de saved que ya tocó el admin
 
 	installGen    int
 	installCancel context.CancelFunc
@@ -197,6 +212,9 @@ func (r *Room) state() State {
 		st.Seats = &seats
 		st.Options = r.options
 	}
+	if r.saved != nil {
+		st.Saved = &r.saved.SavedMatch
+	}
 	return st
 }
 
@@ -241,6 +259,7 @@ func (r *Room) Join(c *Client) {
 	for _, h := range r.history {
 		r.send(c, h)
 	}
+	r.autoSeat(c.User.ID)
 	r.broadcastRoom()
 	if r.match != nil {
 		r.sendMatchState(context.Background(), c)
@@ -313,11 +332,17 @@ func (r *Room) Handle(ctx context.Context, c *Client, data []byte) {
 	case "seat.leave":
 		r.leaveSeat(c)
 	case "admin.chooseGame":
-		r.chooseGame(c, m.Repo, m.Tag, m.Confirm)
+		r.chooseGame(ctx, c, m.Repo, m.Tag, m.Confirm)
 	case "admin.setOptions":
 		r.setOptions(c, m.Options)
 	case "admin.start":
 		r.start(ctx, c)
+	case "admin.loadMatch":
+		r.loadMatch(ctx, c, m.ID)
+	case "admin.assignSeat":
+		r.assignSeat(c, m.Seat, m.UserID)
+	case "admin.saveAndLeave":
+		r.saveAndLeave(ctx, c)
 	case "admin.abort":
 		r.abort(ctx, c)
 	case "match.move":
@@ -364,6 +389,10 @@ func (r *Room) takeSeat(c *Client, seat *int, color string) {
 		r.sendErr(c, "wrong_phase", "los asientos se eligen mientras se configura la partida")
 		return
 	}
+	if r.saved != nil {
+		r.sendErr(c, "forbidden", "en una partida guardada los lugares los asigna el admin")
+		return
+	}
 	man := r.pkg.Manifest
 	if seat == nil || *seat < 0 || *seat >= man.Players.Max {
 		r.sendErr(c, "bad_seat", fmt.Sprintf("asiento inválido: de 0 a %d", man.Players.Max-1))
@@ -397,6 +426,10 @@ func (r *Room) leaveSeat(c *Client) {
 		r.sendErr(c, "wrong_phase", "solo se puede dejar el asiento antes de empezar")
 		return
 	}
+	if r.saved != nil {
+		r.sendErr(c, "forbidden", "en una partida guardada los lugares los asigna el admin")
+		return
+	}
 	if n := r.seatOf(c.User.ID); n >= 0 {
 		delete(r.seats, n)
 		r.broadcastRoom()
@@ -414,7 +447,7 @@ func contains(ss []string, s string) bool {
 
 // ── admin ─────────────────────────────────────────────────────
 
-func (r *Room) chooseGame(c *Client, repo, tag string, confirmNewAuthor bool) {
+func (r *Room) chooseGame(ctx context.Context, c *Client, repo, tag string, confirmNewAuthor bool) {
 	if r.phase == PhaseInstalling || r.phase == PhasePlaying {
 		r.sendErr(c, "wrong_phase", "primero terminá o cancelá la partida actual")
 		return
@@ -441,14 +474,14 @@ func (r *Room) chooseGame(c *Client, repo, tag string, confirmNewAuthor bool) {
 			return
 		}
 	}
-	r.resetGame()
+	r.resetGame(ctx)
 	// La partida terminada se suelta: quien entre mientras se arma la próxima
 	// no tiene que recibir su estado.
 	r.match, r.players = nil, nil
 	r.phase, r.progress = PhaseInstalling, 0
 	r.installGen++
 	gen := r.installGen
-	ctx, cancel := context.WithCancel(context.Background())
+	ictx, cancel := context.WithCancel(context.Background())
 	r.installCancel = cancel
 	r.broadcastRoom()
 
@@ -462,7 +495,7 @@ func (r *Room) chooseGame(c *Client, repo, tag string, confirmNewAuthor bool) {
 				r.broadcastRoom()
 			}
 		}
-		pkg, err := r.cfg.Installer.Install(ctx, repo, tag, progress)
+		pkg, err := r.cfg.Installer.Install(ictx, repo, tag, progress)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if r.installGen != gen || r.phase != PhaseInstalling {
@@ -489,6 +522,10 @@ func (r *Room) setOptions(c *Client, opts game.OptionValues) {
 		r.sendErr(c, "wrong_phase", "las opciones se cambian mientras se configura la partida")
 		return
 	}
+	if r.saved != nil {
+		r.sendErr(c, "wrong_phase", "una partida guardada sigue con las opciones que tenía")
+		return
+	}
 	merged, err := r.pkg.Manifest.MergeOptions(r.options, opts)
 	if err != nil {
 		r.sendErr(c, "bad_options", err.Error())
@@ -501,6 +538,10 @@ func (r *Room) setOptions(c *Client, opts game.OptionValues) {
 func (r *Room) start(ctx context.Context, c *Client) {
 	if r.phase != PhaseConfiguring {
 		r.sendErr(c, "wrong_phase", "no hay una partida configurándose")
+		return
+	}
+	if r.saved != nil {
+		r.resume(ctx, c)
 		return
 	}
 	man := r.pkg.Manifest
@@ -542,7 +583,7 @@ func (r *Room) abort(ctx context.Context, c *Client) {
 		r.sendErr(c, "wrong_phase", "no hay nada que cancelar")
 		return
 	}
-	r.resetGame()
+	r.resetGame(ctx)
 	if r.match != nil {
 		if err := r.match.Abort(ctx); err != nil {
 			r.cfg.Logger.Error("abortar partida", "err", err)
@@ -553,18 +594,30 @@ func (r *Room) abort(ctx context.Context, c *Client) {
 	r.broadcastRoom()
 }
 
-// resetGame cancela una instalación en curso y suelta juego y asientos.
+// resetGame cancela una instalación en curso y suelta juego y asientos. Una
+// partida guardada que se estaba preparando sigue guardada.
 // Los miembros offline sin asiento se van.
-func (r *Room) resetGame() {
+func (r *Room) resetGame(ctx context.Context) {
 	if r.installCancel != nil {
 		r.installCancel()
 		r.installCancel = nil
 	}
 	r.installGen++
+	if r.saved != nil {
+		if err := r.cfg.Engine.Park(ctx, r.saved.ID); err != nil {
+			r.cfg.Logger.Error("guardar la partida", "id", r.saved.ID, "err", err)
+		}
+	}
+	r.saved, r.fixed = nil, nil
 	r.pkg, r.seats, r.options = nil, nil, nil
+	r.dropAway()
+}
+
+// dropAway saca de la lista a los desconectados sin asiento.
+func (r *Room) dropAway() {
 	for i := 0; i < len(r.order); {
 		id := r.order[i]
-		if !r.members[id].Online {
+		if !r.members[id].Online && r.seatOf(id) < 0 {
 			delete(r.members, id)
 			r.order = append(r.order[:i], r.order[i+1:]...)
 			continue
@@ -633,35 +686,6 @@ func (r *Room) sendMatchState(ctx context.Context, c *Client) {
 		me = &pid
 	}
 	r.send(c, matchStateMsg{T: "match.state", Me: me, View: view, Status: r.match.Status(), Seq: r.match.Seq()})
-}
-
-// ErrBusy se usa cuando hay una partida y se pide algo incompatible.
-var ErrBusy = errors.New("la sala está ocupada")
-
-// Restore pone la sala en partida con un match ya existente (al reiniciar el host).
-func (r *Room) Restore(pkg *game.Package, players []game.Player, userOf map[string]string, options game.OptionValues, m Match) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.phase != PhaseLobby {
-		return ErrBusy
-	}
-	r.pkg, r.options, r.match = pkg, options, m
-	r.seats, r.players = map[int]Seat{}, map[string]string{}
-	for _, p := range players {
-		uid := userOf[p.ID]
-		r.seats[p.Seat] = Seat{Player: p, UserID: uid}
-		r.players[uid] = p.ID
-		if _, ok := r.members[uid]; !ok {
-			r.members[uid] = &memberState{Member: Member{UserID: uid, Name: p.Name, Role: "player"}}
-			r.members[uid].chat.tokens = ChatBurst
-			r.order = append(r.order, uid)
-		}
-	}
-	r.phase = PhasePlaying
-	if m.Status().Phase == "over" {
-		r.phase = PhaseResults
-	}
-	return nil
 }
 
 // UsesGame dice si la sala tiene cargada esa versión del juego (eligiéndola,

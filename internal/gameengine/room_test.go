@@ -100,13 +100,20 @@ func TestRoomWithEngine(t *testing.T) {
 	}
 	_ = handB
 
-	// Reinicio del host: sala nueva, la partida se retoma de la base.
+	// Reinicio del host: la partida queda preparada en la sala nueva y cada uno
+	// cae en su lugar al entrar; sigue cuando el admin la continúa.
 	rm2 := room.New(room.Config{Engine: e.ForRoom()})
 	if err := e.RestoreInto(ctx, rm2); err != nil {
 		t.Fatal(err)
 	}
+	if st := rm2.State(); st.Phase != room.PhaseConfiguring || st.Saved == nil || st.Saved.Seq != 1 {
+		t.Fatalf("sala preparada: %+v", st)
+	}
+	a2 := room.NewClient(room.User{ID: "1", Name: "Nahuel", Role: "admin"})
 	b2 := room.NewClient(room.User{ID: "2", Name: "Ana", Role: "guest"})
+	rm2.Join(a2)
 	rm2.Join(b2)
+	rm2.Handle(ctx, a2, []byte(`{"t":"admin.start"}`))
 	if st := lastState(t, b2); st["me"] != "p2" || st["seq"] != 1.0 {
 		t.Fatalf("retomada: %v", st)
 	}
