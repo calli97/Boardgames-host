@@ -4,6 +4,8 @@ import type { ClientMessage, GameStatus, Json, Member, MoveError, PlayerID, Room
 import { RoomSocket, wsURL, type SocketStatus } from "./socket";
 
 export interface ChatLine {
+  /** Crece con cada mensaje, también después de reconectar. */
+  id: number;
   from: string;
   text: string;
   at: string;
@@ -39,6 +41,7 @@ export function useRoom(onLoggedOut: () => void) {
   const sock = useRef<RoomSocket | null>(null);
   const moveListeners = useRef(new Set<MoveResultListener>());
   const noticeId = useRef(0);
+  const chatId = useRef(0);
   const loggedOut = useRef(onLoggedOut);
   loggedOut.current = onLoggedOut;
 
@@ -68,9 +71,11 @@ export function useRoom(onLoggedOut: () => void) {
             setRoom(m.room);
             if (m.room.phase !== "playing" && m.room.phase !== "results") setMatch(null);
             break;
-          case "chat":
-            setChat((c) => [...c.slice(-(MAX_CHAT - 1)), { from: m.from, text: m.text, at: m.at }]);
+          case "chat": {
+            const id = ++chatId.current;
+            setChat((c) => [...c.slice(-(MAX_CHAT - 1)), { id, from: m.from, text: m.text, at: m.at }]);
             break;
+          }
           case "match.state":
             setMatch((cur) => (cur && cur.seq > m.seq ? cur : { me: m.me, view: m.view, status: m.status, seq: m.seq }));
             break;

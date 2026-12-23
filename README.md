@@ -388,13 +388,14 @@ React + TypeScript con Vite, en español y pensado para celular. Pantallas:
 login, `/join/TOKEN` (entrar con apodo), sala (miembros, chat, asientos y
 colores), panel del admin (elegir juego, opciones, empezar o cancelar,
 invitaciones con link y QR, usuarios, juegos instalados, dirección del host con
-QR), partida y resultado.
+QR), partida y resultado. En la partida el chat se puede minimizar: el juego
+ocupa todo el ancho y arriba queda un botón con los mensajes sin leer.
 
 La UI de cada juego corre en un `<iframe sandbox="allow-scripts">`: origen
-opaco, sin cookies ni acceso a la API. La página del host hace de puente
-(`web/src/bridge.ts`): solo acepta mensajes de la ventana de ese iframe que
-pasen `isGameToHost`, reenvía las jugadas por `/ws` y le manda `init`, `state`
-y `moveResult`. El WebSocket se reconecta solo, con espera creciente.
+opaco, sin cookies ni acceso a la API; sí puede pedir pantalla completa. La
+página del host hace de puente (`web/src/bridge.ts`): solo acepta mensajes de la
+ventana de ese iframe que pasen `isGameToHost`, reenvía las jugadas por `/ws` y
+le manda `init`, `state` y `moveResult`. El WebSocket se reconecta solo, con espera creciente.
 
 Requiere Node 20+.
 

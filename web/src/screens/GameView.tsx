@@ -93,7 +93,7 @@ export function GameView({ r, status: st, onShown }: { r: RoomApi; status: GameS
         src={game.clientUrl}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
-        allow=""
+        allow="fullscreen"
         style={height ? { height } : undefined}
       />
     </div>

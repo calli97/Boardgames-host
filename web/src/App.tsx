@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, ApiError, getMe, returnAs, type User } from "./api";
+import { loadChatMin, saveChatMin, unreadCount } from "./chatpref";
 import { CopyButton, ErrorText, Modal, QR } from "./components";
 import { forgetGuest, loadGuest, pauseGuest, saveGuest } from "./guest";
 import { joinToken, navigate, returnCode, usePath } from "./router";
@@ -128,6 +130,23 @@ function RoomPage({ me, onLoggedOut, path }: { me: User; onLoggedOut: () => void
     if (!inGame && path.startsWith("/partida")) navigate("/", true);
   }, [phase]);
 
+  // En la partida el chat se puede minimizar: queda un botón arriba con lo que falta leer.
+  const [chatMin, setChatMin] = useState(loadChatMin);
+  const [seen, setSeen] = useState(0);
+  const chatSide = useRef<HTMLElement>(null);
+  const chatVisible = tab === "sala" || (tab === "partida" && !chatMin);
+  const lastChat = r.chat.at(-1)?.id ?? 0;
+  const unread = chatVisible ? 0 : unreadCount(r.chat, seen);
+  useEffect(() => {
+    if (chatVisible && lastChat) setSeen(lastChat);
+  }, [chatVisible, lastChat]);
+  const minimizeChat = (min: boolean) => {
+    flushSync(() => setChatMin(min));
+    saveChatMin(min);
+    // En el celular el chat va debajo del juego: al abrirlo, ir hasta ahí.
+    if (!min) chatSide.current?.scrollIntoView({ block: "nearest" });
+  };
+
   const [showLink, setShowLink] = useState(false);
   const go = (t: Tab) => navigate(t === "sala" ? "/" : "/" + t);
 
@@ -140,6 +159,11 @@ function RoomPage({ me, onLoggedOut, path }: { me: User; onLoggedOut: () => void
           {inGame && <button className={tab === "partida" ? "on" : ""} onClick={() => go("partida")}>Partida</button>}
           {isAdmin && <button className={tab === "admin" ? "on" : ""} onClick={() => go("admin")}>Admin</button>}
         </nav>
+        {tab === "partida" && chatMin && (
+          <button className="secondary chat-open" onClick={() => minimizeChat(false)}>
+            Chat{unread > 0 && <span className="tag" aria-label={`${unread} sin leer`}>{unread}</span>}
+          </button>
+        )}
         <span className="who">
           {me.displayName}
           {me.role === "guest" && <button className="link" onClick={() => setShowLink(true)}>Mi link</button>}
@@ -159,15 +183,15 @@ function RoomPage({ me, onLoggedOut, path }: { me: User; onLoggedOut: () => void
           <div key={n.id} className="toast" onClick={() => r.dismiss(n.id)}>{n.message}</div>
         ))}
       </div>
-      <main className="content">
+      <main className={tab === "partida" ? "content wide" : "content"}>
         {tab === "admin" && <AdminPanel me={me} />}
         {tab === "partida" && (
-          <div className="play">
+          <div className={chatMin ? "play solo" : "play"}>
             <div className="play-main">
               {phase === "results" && <Results r={r} status={shown.status} />}
               <GameView r={r} status={shown.status} onShown={shown.onShown} />
             </div>
-            <aside className="play-side"><Chat r={r} /></aside>
+            {!chatMin && <aside className="play-side" ref={chatSide}><Chat r={r} onMinimize={() => minimizeChat(true)} /></aside>}
           </div>
         )}
         {tab === "sala" && (

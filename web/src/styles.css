@@ -102,6 +102,7 @@ details summary { cursor: pointer; color: var(--accent); margin: 0.5rem 0; }
 .tabs button.on { background: var(--accent); color: var(--accent-ink); }
 .who { display: flex; align-items: center; gap: 0.25rem; font-size: 0.9rem; }
 .content { padding: 1rem; width: 100%; max-width: 72rem; margin: 0 auto; flex: 1; }
+.content.wide { max-width: 120rem; }
 .banner { padding: 0.5rem 1rem; text-align: center; }
 .banner.warn { background: var(--warn); }
 
@@ -126,6 +127,8 @@ details summary { cursor: pointer; color: var(--accent); margin: 0.5rem 0; }
 .color.on { border-color: var(--ink); }
 
 .chat { display: flex; flex-direction: column; min-height: 16rem; }
+.chat-open { padding: 0.3rem 0.8rem; min-height: 2.2rem; }
+.play-side { scroll-margin-top: 4rem; }
 .chat-list { list-style: none; padding: 0; margin: 0 0 0.5rem; overflow-y: auto; flex: 1; max-height: 22rem; display: flex; flex-direction: column; gap: 0.25rem; overflow-wrap: anywhere; }
 
 .netinfo { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
@@ -151,7 +154,7 @@ table.list .actions button { white-space: nowrap; }
 .toast { background: var(--ink); color: var(--bg); padding: 0.7rem 1rem; border-radius: 10px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
 
 .play { display: grid; grid-template-columns: 1fr; gap: 1rem; }
-@media (min-width: 60rem) { .play { grid-template-columns: 1fr 20rem; } }
+@media (min-width: 60rem) { .play:not(.solo) { grid-template-columns: 1fr 20rem; } }
 .play-main { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .game { display: flex; flex-direction: column; gap: 0.5rem; }
 .game-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: space-between; align-items: center; }
