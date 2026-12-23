@@ -21,4 +21,9 @@ test("qué falta para seguir una partida guardada", () => {
   const all = [seat(1, "Ana"), seat(2, "Beto"), seat(3, "Caro")];
   expect(missingToResume(saved, all, [member(1, true), member(2, false), member(3, true)])).toContain("Falta: Beto");
   expect(missingToResume(saved, all, [1, 2, 3].map((n) => member(n, true)))).toBeNull();
+  // Beto salió de la partida: se sigue sin él.
+  const out = { ...p(2, "Beto"), left: true };
+  const two = { ...saved, players: [saved.players[0]!, out, saved.players[2]!] };
+  expect(missingToResume(two, [{ ...out, userId: "" }], [])).toContain("con 2 jugadores: faltan ocupar 2 lugares");
+  expect(missingToResume(two, [seat(1, "Ana"), { ...out, userId: "" }, seat(3, "Caro")], [member(1, true), member(3, true)])).toBeNull();
 });

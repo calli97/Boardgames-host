@@ -71,28 +71,28 @@ func TestCounterMatchAndPersistence(t *testing.T) {
 	if st := m.Status(); st.Phase != "playing" || !st.IsActive("p1") {
 		t.Fatalf("status inicial: %+v", st)
 	}
-	if merr, err := m.Move(ctx, "p1", json.RawMessage(`{"add":7}`)); err != nil || merr == nil || merr.Code != "bad_add" {
+	if merr, err := m.Move(ctx, "p1", false, json.RawMessage(`{"add":7}`)); err != nil || merr == nil || merr.Code != "bad_add" {
 		t.Fatalf("jugada inválida: %v %v", merr, err)
 	}
 	if m.Seq() != 0 {
 		t.Fatal("una jugada rechazada no cuenta")
 	}
 	for i, mv := range []string{`{"add":3}`, `{"add":1}`} {
-		if merr, err := m.Move(ctx, players3[i].ID, json.RawMessage(mv)); err != nil || merr != nil {
+		if merr, err := m.Move(ctx, players3[i].ID, false, json.RawMessage(mv)); err != nil || merr != nil {
 			t.Fatalf("jugada %d: %v %v", i, merr, err)
 		}
 	}
-	v, _ := m.View(ctx, "")
+	v, _ := m.View(ctx, "", false)
 	if string(v) != `{"total":4,"rolls":[],"meta":5}` {
 		t.Fatalf("vista: %s", v)
 	}
-	if merr, err := m.Move(ctx, "p1", json.RawMessage(`{"add":2}`)); err != nil || merr != nil {
+	if merr, err := m.Move(ctx, "p1", false, json.RawMessage(`{"add":2}`)); err != nil || merr != nil {
 		t.Fatal(merr, err)
 	}
 	if st := m.Status(); st.Phase != "over" || st.Ranking[0][0] != "p1" || st.Label != "Llegó a 6" {
 		t.Fatalf("over: %+v", st)
 	}
-	if merr, _ := m.Move(ctx, "p2", json.RawMessage(`{"add":1}`)); merr == nil || merr.Code != "match_over" {
+	if merr, _ := m.Move(ctx, "p2", false, json.RawMessage(`{"add":1}`)); merr == nil || merr.Code != "match_over" {
 		t.Fatalf("después de terminar: %v", merr)
 	}
 	var row db.Match
@@ -128,7 +128,7 @@ func TestHiddenInfoNeverLeaks(t *testing.T) {
 			table[c] = true
 		}
 		for _, viewer := range []string{"p1", "p2", "p3", ""} {
-			v, err := m.View(ctx, viewer)
+			v, err := m.View(ctx, viewer, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,10 +155,10 @@ func TestHiddenInfoNeverLeaks(t *testing.T) {
 		// Jugar una carta ajena se rechaza.
 		other := players3[(i+1)%3].ID
 		bad, _ := json.Marshal(map[string]string{"play": full.Hands[other][0]})
-		if merr, _ := m.Move(ctx, p, bad); merr == nil || merr.Code != "not_in_hand" {
+		if merr, _ := m.Move(ctx, p, false, bad); merr == nil || merr.Code != "not_in_hand" {
 			t.Fatalf("carta ajena: %v", merr)
 		}
-		if merr, err := m.Move(ctx, p, mv); err != nil || merr != nil {
+		if merr, err := m.Move(ctx, p, false, mv); err != nil || merr != nil {
 			t.Fatal(merr, err)
 		}
 		check()
@@ -173,7 +173,7 @@ func TestDeterminismAndResume(t *testing.T) {
 	moves := []string{`{"roll":true}`, `{"roll":true}`, `{"add":9}`, `{"roll":true}`, `{"roll":true}`}
 	play := func(e *Engine, m *Match, from int) {
 		for i := from; i < len(moves); i++ {
-			_, _ = m.Move(ctx, m.Status().ActivePlayers[0], json.RawMessage(moves[i]))
+			_, _ = m.Move(ctx, m.Status().ActivePlayers[0], false, json.RawMessage(moves[i]))
 		}
 	}
 	opts := game.OptionValues{"meta": 100.0}
@@ -201,7 +201,7 @@ func TestDeterminismAndResume(t *testing.T) {
 	e4 := &Engine{DB: g, Seed: fixedSeed(42), Packages: pkgs{"counter": pkg(t, "counter.js")}}
 	d, _ := e4.NewMatch(ctx, pkg(t, "counter.js"), players3[:2], opts, nil)
 	for i := 0; i < 3; i++ {
-		_, _ = d.Move(ctx, d.Status().ActivePlayers[0], json.RawMessage(moves[i]))
+		_, _ = d.Move(ctx, d.Status().ActivePlayers[0], false, json.RawMessage(moves[i]))
 	}
 	users := map[string]string{"p1": "1", "p2": "2"}
 	res, err := e4.Resume(ctx, d.ID(), players3[:2], users)
@@ -249,12 +249,12 @@ func TestTimeoutAndSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	_, err = m.Move(ctx, "p1", json.RawMessage(`{}`))
+	_, err = m.Move(ctx, "p1", false, json.RawMessage(`{}`))
 	if !errors.Is(err, ErrTimeout) || time.Since(start) > 2*time.Second {
 		t.Fatalf("bucle infinito: %v en %v", err, time.Since(start))
 	}
 	// El intérprete sigue sirviendo después del corte.
-	if v, err := m.View(ctx, "p1"); err != nil || string(v) != `{"n":0}` {
+	if v, err := m.View(ctx, "p1", false); err != nil || string(v) != `{"n":0}` {
 		t.Fatalf("después del timeout: %s %v", v, err)
 	}
 	// Bucle infinito al cargar el script.
@@ -277,7 +277,7 @@ func TestTimeoutAndSandbox(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		_, err = m.Move(ctx, "p1", json.RawMessage(`{}`))
+		_, err = m.Move(ctx, "p1", false, json.RawMessage(`{}`))
 		var le *LogicError
 		if !errors.As(err, &le) {
 			t.Errorf("%s: esperaba LogicError, got %v", name, err)
@@ -285,17 +285,17 @@ func TestTimeoutAndSandbox(t *testing.T) {
 	}
 	// Fechas con argumentos sí (son determinísticas); console no rompe.
 	m, _ = e.NewMatch(ctx, game2(`console.log("hola", {a: 1}); return {ok: true, state: {n: new Date(0).getTime()}};`, `return s;`), players3[:1], nil, nil)
-	if merr, err := m.Move(ctx, "p1", json.RawMessage(`{}`)); err != nil || merr != nil {
+	if merr, err := m.Move(ctx, "p1", false, json.RawMessage(`{}`)); err != nil || merr != nil {
 		t.Fatalf("console y new Date(0): %v %v", merr, err)
 	}
 	// La lógica no puede tocar ctx.players.
 	m, _ = e.NewMatch(ctx, game2(`"use strict"; ctx.players[0].id = "hack"; return {ok: true, state: s};`, `return s;`), players3[:1], nil, nil)
-	if _, err := m.Move(ctx, "p1", json.RawMessage(`{}`)); err == nil {
+	if _, err := m.Move(ctx, "p1", false, json.RawMessage(`{}`)); err == nil {
 		t.Fatal("ctx.players tendría que estar congelado")
 	}
 	// random solo en setup/move.
 	m, _ = e.NewMatch(ctx, game2(`return {ok: true, state: s};`, `return {r: ctx.random ? 1 : 0};`), players3[:1], nil, nil)
-	if v, _ := m.View(ctx, "p1"); string(v) != `{"r":0}` {
+	if v, _ := m.View(ctx, "p1", false); string(v) != `{"r":0}` {
 		t.Fatalf("view con random: %s", v)
 	}
 }

@@ -13,10 +13,12 @@ export const deleteMatchesQuery = (ms: SavedMatch[]) => (ms.length ? `?deleteMat
 
 /** Qué falta para seguir la partida guardada; null si ya se puede. */
 export function missingToResume(saved: SavedMatch, seats: Seats, members: Member[]): string | null {
-  const n = saved.players.length;
-  const free = n - seats.length;
+  // Los que el admin sacó ya no hacen falta.
+  const playing = seats.filter((s) => !s.left);
+  const n = saved.players.filter((p) => !p.left).length;
+  const free = n - playing.length;
   if (free > 0) return `Esta partida se sigue con ${n} jugadores: ${free === 1 ? "falta ocupar 1 lugar" : `faltan ocupar ${free} lugares`}.`;
   const online = new Set(members.filter((m) => m.online).map((m) => m.userId));
-  const away = seats.filter((s) => !online.has(s.userId)).map((s) => s.name);
+  const away = playing.filter((s) => !online.has(s.userId)).map((s) => s.name);
   return away.length > 0 ? `Tienen que estar todos conectados. Falta: ${namesText(away)}.` : null;
 }

@@ -167,20 +167,72 @@ type moveResult struct {
 // Move valida y aplica la jugada. Si se rechaza o falla, el generador
 // vuelve a como estaba: solo las jugadas aceptadas consumen aleatoriedad,
 // así la partida se puede repetir con la semilla y la lista de jugadas.
-func (m *Match) Move(ctx context.Context, player string, mv json.RawMessage) (*game.MoveError, error) {
+//
+// admin dice si quien mueve es el admin; player es "" si además no juega.
+func (m *Match) Move(ctx context.Context, player string, admin bool, mv json.RawMessage) (*game.MoveError, error) {
 	if m.status.Phase != "playing" {
 		return &game.MoveError{Code: "match_over", Message: "la partida terminó"}, nil
 	}
 	if !json.Valid(mv) {
 		return &game.MoveError{Code: "bad_move", Message: "jugada inválida"}, nil
 	}
+	vc := m.ctx
+	vc.Admin = admin
+	return m.apply(ctx, "move", vc, player, mv, m.state, orNull(player), mv)
+}
+
+// removeMove es lo que queda en match_moves cuando el admin saca a alguien.
+var removeMove = json.RawMessage(`{"type":"host.remove"}`)
+
+// CanRemove dice si el juego permite sacar a un jugador.
+func (m *Match) CanRemove() bool { return m.rt.Has("remove") }
+
+// Remove saca a un jugador de la partida: el juego sigue sin él.
+func (m *Match) Remove(ctx context.Context, player string) (*game.MoveError, error) {
+	if m.status.Phase != "playing" {
+		return &game.MoveError{Code: "match_over", Message: "la partida terminó"}, nil
+	}
+	if !m.CanRemove() {
+		return &game.MoveError{Code: "unsupported", Message: "este juego no permite sacar a un jugador"}, nil
+	}
+	players := append([]game.Player(nil), m.players...)
+	found := false
+	for i := range players {
+		if players[i].ID == player && !players[i].Left {
+			players[i].Left, found = true, true
+		}
+	}
+	if !found {
+		return &game.MoveError{Code: "bad_player", Message: "ese jugador no está en la partida"}, nil
+	}
+	oldPlayers, oldCtx := m.players, m.ctx
+	m.players, m.ctx.Players = players, players
+	vc := m.ctx
+	vc.Admin = true
+	merr, err := m.apply(ctx, "remove", vc, player, removeMove, m.state, player)
+	if merr != nil || err != nil {
+		m.players, m.ctx = oldPlayers, oldCtx
+	}
+	return merr, err
+}
+
+// orNull pasa "" (no juega) como null a la lógica.
+func orNull(player string) any {
+	if player == "" {
+		return nil
+	}
+	return player
+}
+
+// apply llama a fn (move o remove) y guarda el estado que devuelve.
+func (m *Match) apply(ctx context.Context, fn string, vc ViewCtx, player string, record json.RawMessage, args ...any) (*game.MoveError, error) {
 	snapshot, err := m.rng.MarshalBinary()
 	if err != nil {
 		return nil, err
 	}
 	restore := func() { _ = m.rng.UnmarshalBinary(snapshot) }
 
-	raw, err := m.rt.Call("move", m.ctx, mrand.New(m.rng), m.state, player, mv)
+	raw, err := m.rt.Call(fn, vc, mrand.New(m.rng), args...)
 	if err != nil {
 		restore()
 		return nil, err
@@ -188,7 +240,7 @@ func (m *Match) Move(ctx context.Context, player string, mv json.RawMessage) (*g
 	var res moveResult
 	if err := json.Unmarshal(raw, &res); err != nil {
 		restore()
-		return nil, &LogicError{Func: "move", Msg: "tiene que devolver {ok, state} o {ok:false, error}"}
+		return nil, &LogicError{Func: fn, Msg: "tiene que devolver {ok, state} o {ok:false, error}"}
 	}
 	if !res.OK {
 		restore()
@@ -199,7 +251,7 @@ func (m *Match) Move(ctx context.Context, player string, mv json.RawMessage) (*g
 	}
 	if len(res.State) == 0 || string(res.State) == "null" {
 		restore()
-		return nil, &LogicError{Func: "move", Msg: "ok sin state"}
+		return nil, &LogicError{Func: fn, Msg: "ok sin state"}
 	}
 	prevState, prevStatus := m.state, m.status
 	m.state = res.State
@@ -208,7 +260,7 @@ func (m *Match) Move(ctx context.Context, player string, mv json.RawMessage) (*g
 		restore()
 		return nil, err
 	}
-	if err := m.save(ctx, player, mv); err != nil {
+	if err := m.save(ctx, player, record); err != nil {
 		m.state, m.status = prevState, prevStatus
 		restore()
 		return nil, err
@@ -222,9 +274,10 @@ func (m *Match) save(ctx context.Context, player string, mv json.RawMessage) err
 		return err
 	}
 	sj, _ := json.Marshal(m.status)
+	pj, _ := json.Marshal(m.players)
 	now := m.e.now()
 	upd := map[string]any{
-		"state": string(m.state), "status": string(sj), "rng_state": rs,
+		"state": string(m.state), "status": string(sj), "players": string(pj), "rng_state": rs,
 		"seq": m.row.Seq + 1, "phase": phaseOf(m.status), "updated_at": now,
 	}
 	if m.status.Phase == "over" {
@@ -247,17 +300,15 @@ func (m *Match) save(ctx context.Context, player string, mv json.RawMessage) err
 		return fmt.Errorf("guardar la jugada: %w", err)
 	}
 	m.row.Seq++
-	m.row.State, m.row.Status, m.row.RNGState, m.row.Phase = string(m.state), string(sj), rs, phaseOf(m.status)
+	m.row.State, m.row.Status, m.row.Players, m.row.RNGState, m.row.Phase = string(m.state), string(sj), string(pj), rs, phaseOf(m.status)
 	return nil
 }
 
 // View devuelve lo que ve viewer ("" = espectador: view(state, null)).
-func (m *Match) View(_ context.Context, viewer string) (json.RawMessage, error) {
-	var v any
-	if viewer != "" {
-		v = viewer
-	}
-	return m.rt.Call("view", m.ctx, nil, m.state, v)
+func (m *Match) View(_ context.Context, viewer string, admin bool) (json.RawMessage, error) {
+	vc := m.ctx
+	vc.Admin = admin
+	return m.rt.Call("view", vc, nil, m.state, orNull(viewer))
 }
 
 // Park deja la partida guardada y fuera de la sala. El estado ya está en la

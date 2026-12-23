@@ -62,7 +62,7 @@ func (e *fakeEngine) NewMatch(_ context.Context, _ *game.Package, players []game
 	return e.last, nil
 }
 
-func (m *fakeMatch) Move(_ context.Context, p string, mv json.RawMessage) (*game.MoveError, error) {
+func (m *fakeMatch) Move(_ context.Context, p string, admin bool, mv json.RawMessage) (*game.MoveError, error) {
 	var v struct{ Add int }
 	_ = json.Unmarshal(mv, &v)
 	if v.Add < 1 || v.Add > 3 {
@@ -74,7 +74,7 @@ func (m *fakeMatch) Move(_ context.Context, p string, mv json.RawMessage) (*game
 	return nil, nil
 }
 
-func (m *fakeMatch) View(_ context.Context, viewer string) (json.RawMessage, error) {
+func (m *fakeMatch) View(_ context.Context, viewer string, admin bool) (json.RawMessage, error) {
 	secret := ""
 	if viewer != "" {
 		secret = "secreto-de-" + viewer
@@ -82,6 +82,8 @@ func (m *fakeMatch) View(_ context.Context, viewer string) (json.RawMessage, err
 	return json.Marshal(map[string]any{"total": m.total, "secret": secret})
 }
 
+func (m *fakeMatch) CanRemove() bool                                         { return false }
+func (m *fakeMatch) Remove(context.Context, string) (*game.MoveError, error) { return nil, nil }
 func (m *fakeMatch) Status() game.Status {
 	if m.total >= m.meta {
 		return game.Status{Phase: "over", Ranking: [][]string{{m.players[(m.turn+len(m.players)-1)%len(m.players)].ID}}}

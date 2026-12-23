@@ -46,6 +46,8 @@ type Runtime struct {
 	mu     sync.Mutex
 	rng    *rand.Rand // fuente de ctx.random durante la llamada en curso
 	logged int
+
+	optional map[string]bool // funciones opcionales que trae el juego
 }
 
 // Options configura un Runtime.
@@ -181,8 +183,16 @@ func NewRuntime(logic []byte, o Options) (*Runtime, error) {
 			return err
 		}
 		v, err := rt.vm.RunString(bridge)
+		if err != nil {
+			return err
+		}
 		callable = v
-		return err
+		has, err := rt.vm.RunString(`typeof globalThis.__boardgame__.remove === "function"`)
+		if err != nil {
+			return err
+		}
+		rt.optional = map[string]bool{"remove": has.ToBoolean()}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -247,6 +257,15 @@ func (rt *Runtime) guard(name string, f func() error) (err error) {
 type ViewCtx struct {
 	Players any `json:"players"`
 	Options any `json:"options"`
+	// Admin: quien mira o mueve es el admin.
+	Admin bool `json:"admin,omitempty"`
+}
+
+// Has dice si el juego tiene esa función opcional.
+func (rt *Runtime) Has(name string) bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.optional[name]
 }
 
 // Call llama una función del juego. args se serializan a JSON; rng es la

@@ -290,6 +290,9 @@ Los mensajes son JSON con un campo `t` y están definidos en
   `configuring` con `saved` y sus lugares), `admin.assignSeat` cambia quién va
   en cada lugar, `admin.start` la sigue y `admin.saveAndLeave` deja la actual
   guardada y vuelve al lobby.
+- `admin.removePlayer` saca de la partida en curso a un jugador desconectado,
+  si el juego lo permite (`canRemove` en el estado de la sala). Su lugar queda
+  con su nombre y `left`; si vuelve, entra a mirar. No se puede deshacer.
 - Al empezar, los asientos se renumeran 0..n-1 y los jugadores son `p1..pn`.
   Cada conexión recibe solo su vista (`match.state`); los espectadores, la
   vista pública.
@@ -314,8 +317,14 @@ en el host con [goja](https://github.com/dop251/goja), JavaScript en Go puro.
   reproducen la partida exacta.
 - Se guarda en la base (`matches`, `match_moves`) después de cada jugada
   aceptada, así que apagar el host no pierde nada.
-- La sala valida que el que mueve sea un jugador activo según `status`, y
-  cada conexión recibe `view(state, suJugador)`; los espectadores,
+- La sala valida que el que mueve sea un jugador activo según `status`. Si el
+  juego pone `adminMoves` en su `status`, deja pasar también al admin, aunque
+  no le toque o no juegue (`null` en `move`): sirve para tirar los dados de quien
+  no está. `ctx.admin` lo pone el servidor en `move` y `view`, y con eso las
+  reglas deciden qué le aceptan.
+- `remove(state, jugador, ctx)` es opcional: saca a un jugador y la partida
+  sigue sin él. Queda en `match_moves` como `{"type":"host.remove"}`.
+- Cada conexión recibe `view(state, suJugador)`; los espectadores,
   `view(state, null)`.
 
 ### Partidas guardadas
@@ -328,6 +337,7 @@ Puede haber varias por juego. Las maneja solo el admin:
 - Al elegir un juego, la Sala muestra sus partidas guardadas, cada una con los
   jugadores y la fecha en que se jugó, para cargar una o borrarla.
 - Se sigue solo con la misma cantidad de jugadores que tenía, todos conectados.
+  Los que el admin sacó no cuentan.
   Vale para todos los juegos.
 - Quien entra con el mismo usuario o el mismo nombre va solo a su lugar. El
   admin puede poner a cualquiera en cualquier lugar; el que él tocó ya no se

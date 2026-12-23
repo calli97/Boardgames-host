@@ -48,6 +48,8 @@ export interface RoomState {
   /** Asientos y opciones (desde "configuring"). */
   seats?: (Player & { userId: string })[];
   options?: OptionValues;
+  /** En "playing": el juego permite que el admin saque a un desconectado. */
+  canRemove?: boolean;
   /** Partida guardada que se está preparando para seguir (en "configuring"). */
   saved?: SavedMatch;
 }
@@ -89,6 +91,8 @@ export type ClientMessage =
   // Vuelve al lobby y deja la partida guardada; admin.abort la da por perdida.
   | { t: "admin.saveAndLeave" }
   | { t: "admin.abort" }
+  // Saca de la partida en curso a un jugador desconectado. No se puede deshacer.
+  | { t: "admin.removePlayer"; playerId: PlayerID }
   // En partida (lo reenvía el host desde el iframe):
   | { t: "match.move"; moveId: string; move: Json }
   | { t: "ping" };

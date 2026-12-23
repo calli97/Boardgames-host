@@ -16,6 +16,8 @@ export interface Player {
   color?: string;
   /** Equipo, si el juego usa equipos. */
   team?: number;
+  /** El admin lo sacó de la partida (ver `remove` en logic.ts). */
+  left?: boolean;
 }
 
 /** Estado de la partida tal como lo reporta la lógica del juego. */
@@ -24,6 +26,12 @@ export type GameStatus =
       phase: "playing";
       /** Jugadores que pueden mover ahora (uno en juegos por turnos, varios en jugadas simultáneas). */
       activePlayers: PlayerID[];
+      /**
+       * El admin puede mover ahora aunque no sea su turno, o aunque no juegue
+       * (p. ej. para tirar los dados de quien no está). La jugada le llega a
+       * `move` con `ctx.admin`: qué se acepta lo deciden las reglas. Opcional.
+       */
+      adminMoves?: boolean;
       /** Texto corto para la UI del host, p. ej. "Ronda 3". Opcional. */
       label?: string;
     }

@@ -56,24 +56,27 @@ type State struct {
 	InstallProgress *float64          `json:"installProgress,omitempty"`
 	Seats           *[]Seat           `json:"seats,omitempty"`
 	Options         game.OptionValues `json:"options,omitempty"`
+	// CanRemove: el juego en curso permite sacar a un desconectado.
+	CanRemove bool `json:"canRemove,omitempty"`
 	// Saved: la partida guardada que se está preparando (en configuring).
 	Saved *SavedMatch `json:"saved,omitempty"`
 }
 
 // clientMsg es la unión de ClientMessage.
 type clientMsg struct {
-	T       string            `json:"t"`
-	Text    string            `json:"text"`
-	Seat    *int              `json:"seat"`
-	Color   string            `json:"color"`
-	Repo    string            `json:"repo"`
-	Tag     string            `json:"tag"`
-	Confirm bool              `json:"confirmNewAuthor"`
-	Options game.OptionValues `json:"options"`
-	ID      int64             `json:"id"`
-	UserID  string            `json:"userId"`
-	MoveID  string            `json:"moveId"`
-	Move    json.RawMessage   `json:"move"`
+	T        string            `json:"t"`
+	Text     string            `json:"text"`
+	Seat     *int              `json:"seat"`
+	Color    string            `json:"color"`
+	Repo     string            `json:"repo"`
+	Tag      string            `json:"tag"`
+	Confirm  bool              `json:"confirmNewAuthor"`
+	Options  game.OptionValues `json:"options"`
+	ID       int64             `json:"id"`
+	UserID   string            `json:"userId"`
+	PlayerID string            `json:"playerId"`
+	MoveID   string            `json:"moveId"`
+	Move     json.RawMessage   `json:"move"`
 }
 
 // Mensajes servidor → cliente.

@@ -11,12 +11,15 @@ type Player struct {
 	Seat  int    `json:"seat"`
 	Color string `json:"color,omitempty"`
 	Team  *int   `json:"team,omitempty"`
+	// Left: el admin lo sacó de la partida.
+	Left bool `json:"left,omitempty"`
 }
 
 // Status es GameStatus: {phase:"playing", activePlayers} o {phase:"over", ranking}.
 type Status struct {
 	Phase         string             `json:"phase"`
 	ActivePlayers []string           `json:"activePlayers,omitempty"`
+	AdminMoves    bool               `json:"adminMoves,omitempty"`
 	Ranking       [][]string         `json:"ranking,omitempty"`
 	Scores        map[string]float64 `json:"scores,omitempty"`
 	Label         string             `json:"label,omitempty"`
@@ -28,6 +31,7 @@ func (s Status) MarshalJSON() ([]byte, error) {
 	type playing struct {
 		Phase         string   `json:"phase"`
 		ActivePlayers []string `json:"activePlayers"`
+		AdminMoves    bool     `json:"adminMoves,omitempty"`
 		Label         string   `json:"label,omitempty"`
 	}
 	type over struct {
@@ -47,7 +51,7 @@ func (s Status) MarshalJSON() ([]byte, error) {
 	if a == nil {
 		a = []string{}
 	}
-	return json.Marshal(playing{s.Phase, a, s.Label})
+	return json.Marshal(playing{s.Phase, a, s.AdminMoves, s.Label})
 }
 
 // IsActive dice si el jugador puede mover ahora.

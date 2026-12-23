@@ -52,10 +52,14 @@ type Engine interface {
 // sala los llama con su lock tomado).
 type Match interface {
 	// Move aplica la jugada. Un rechazo de la lógica vuelve en *MoveError;
-	// error es una falla del motor (timeout, excepción).
-	Move(ctx context.Context, player string, move json.RawMessage) (*game.MoveError, error)
+	// error es una falla del motor (timeout, excepción). admin: quien mueve es
+	// el admin; player es "" si además no juega.
+	Move(ctx context.Context, player string, admin bool, move json.RawMessage) (*game.MoveError, error)
+	// CanRemove dice si el juego permite sacar a un jugador, y Remove lo saca.
+	CanRemove() bool
+	Remove(ctx context.Context, player string) (*game.MoveError, error)
 	// View es lo que ve viewer ("" = espectador).
-	View(ctx context.Context, viewer string) (json.RawMessage, error)
+	View(ctx context.Context, viewer string, admin bool) (json.RawMessage, error)
 	Status() game.Status
 	Seq() int
 	// ID identifica la partida guardada.
@@ -212,6 +216,7 @@ func (r *Room) state() State {
 		st.Seats = &seats
 		st.Options = r.options
 	}
+	st.CanRemove = r.phase == PhasePlaying && r.match != nil && r.match.CanRemove()
 	if r.saved != nil {
 		st.Saved = &r.saved.SavedMatch
 	}
@@ -345,6 +350,8 @@ func (r *Room) Handle(ctx context.Context, c *Client, data []byte) {
 		r.saveAndLeave(ctx, c)
 	case "admin.abort":
 		r.abort(ctx, c)
+	case "admin.removePlayer":
+		r.removePlayer(ctx, c, m.PlayerID)
 	case "match.move":
 		r.move(ctx, c, m.MoveID, m.Move)
 	default:
@@ -640,19 +647,24 @@ func (r *Room) move(ctx context.Context, c *Client, moveID string, mv json.RawMe
 		res(false, &game.MoveError{Code: "no_match", Message: "no hay una partida en curso"})
 		return
 	}
+	// Los dados de quien no está los puede tirar el admin, si el juego lo pide
+	// en su status; qué jugada vale lo deciden las reglas con ctx.admin.
+	admin := c.User.Role == "admin"
+	st := r.match.Status()
+	asAdmin := admin && st.AdminMoves
 	pid, ok := r.players[c.User.ID]
-	if !ok {
+	if !ok && !asAdmin {
 		res(false, &game.MoveError{Code: "spectator", Message: "estás mirando, no jugando"})
 		return
 	}
-	if !r.match.Status().IsActive(pid) {
+	if !st.IsActive(pid) && !asAdmin {
 		res(false, &game.MoveError{Code: "not_your_turn", Message: "no es tu turno"})
 		return
 	}
 	if len(mv) == 0 {
 		mv = json.RawMessage("null")
 	}
-	merr, err := r.match.Move(ctx, pid, mv)
+	merr, err := r.match.Move(ctx, pid, admin, mv)
 	if err != nil {
 		r.cfg.Logger.Error("motor de juego", "err", err)
 		res(false, &game.MoveError{Code: "engine_error", Message: "el juego falló al procesar la jugada"})
@@ -663,6 +675,46 @@ func (r *Room) move(ctx context.Context, c *Client, moveID string, mv json.RawMe
 		return
 	}
 	res(true, nil)
+	r.afterMatchChange(ctx)
+}
+
+// removePlayer saca de la partida a un jugador desconectado. Su lugar queda
+// con su nombre, marcado como que salió.
+func (r *Room) removePlayer(ctx context.Context, c *Client, playerID string) {
+	if r.phase != PhasePlaying || r.match == nil {
+		r.sendErr(c, "no_match", "no hay una partida en curso")
+		return
+	}
+	n := -1
+	for i, s := range r.seats {
+		if s.ID == playerID && !s.Left {
+			n = i
+		}
+	}
+	if n < 0 {
+		r.sendErr(c, "bad_member", "ese jugador no está en la partida")
+		return
+	}
+	s := r.seats[n]
+	if m := r.members[s.UserID]; m != nil && m.Online {
+		r.sendErr(c, "bad_member", s.Name+" está conectado: solo se puede sacar a quien se desconectó")
+		return
+	}
+	merr, err := r.match.Remove(ctx, playerID)
+	if err != nil {
+		r.cfg.Logger.Error("sacar a un jugador", "err", err)
+		r.sendErr(c, "engine_error", "el juego falló al sacar a "+s.Name)
+		return
+	}
+	if merr != nil {
+		r.sendErr(c, "bad_member", "no se pudo sacar a "+s.Name+": "+merr.Message)
+		return
+	}
+	// Si vuelve, entra a mirar.
+	delete(r.players, s.UserID)
+	s.Left, s.UserID = true, ""
+	r.seats[n] = s
+	r.dropAway()
 	r.afterMatchChange(ctx)
 }
 
@@ -679,7 +731,7 @@ func (r *Room) afterMatchChange(ctx context.Context) {
 
 func (r *Room) sendMatchState(ctx context.Context, c *Client) {
 	pid := r.players[c.User.ID]
-	view, err := r.match.View(ctx, pid)
+	view, err := r.match.View(ctx, pid, c.User.Role == "admin")
 	if err != nil {
 		r.cfg.Logger.Error("vista de la partida", "err", err, "viewer", pid)
 		r.sendErr(c, "view_failed", "no se pudo mostrar la partida")

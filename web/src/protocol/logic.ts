@@ -26,8 +26,18 @@ export interface GameLogic<S = Json, M = Json, V = Json> {
   /** Estado inicial de la partida. */
   setup(ctx: SetupContext): S;
 
-  /** Valida y aplica una jugada de `player`. No debe mutar `state`. */
+  /**
+   * Valida y aplica una jugada de `player`. No debe mutar `state`. `player` es
+   * null solo si mueve un admin que no juega (ver `adminMoves` en GameStatus).
+   */
   move(state: S, player: PlayerID, move: M, ctx: MoveContext): MoveResult<S>;
+
+  /**
+   * Saca de la partida a `player`, que se desconectó y no vuelve. Lo pide el
+   * admin. La partida tiene que poder seguir sin él: nunca más mueve. Opcional:
+   * sin esta función, el host no ofrece sacar a nadie.
+   */
+  remove?(state: S, player: PlayerID, ctx: MoveContext): MoveResult<S>;
 
   /** Lo que ve `viewer` (null = espectador, solo información pública). */
   view(state: S, viewer: PlayerID | null, ctx: ViewContext): V;
@@ -40,6 +50,8 @@ export interface GameLogic<S = Json, M = Json, V = Json> {
 export interface ViewContext {
   players: readonly Player[];
   options: Readonly<OptionValues>;
+  /** Quien mira o mueve es el admin del host. Lo pone el servidor. Falta en hosts anteriores a la 0.4.3. */
+  admin?: boolean;
 }
 
 export interface SetupContext extends ViewContext {

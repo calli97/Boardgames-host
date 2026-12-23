@@ -41,7 +41,8 @@ export function GameView({ r, status: st, onShown }: { r: RoomApi; status: GameS
   }, [bridge, onMoveResult]);
 
   const players: Player[] = useMemo(
-    () => (room?.seats ?? []).map(({ userId: _u, ...p }) => p),
+    // Sin `left`: el juego ya lo sabe por su vista, y otro init lo haría empezar de nuevo.
+    () => (room?.seats ?? []).map(({ userId: _u, left: _l, ...p }) => p),
     [room?.seats],
   );
 
@@ -65,16 +66,28 @@ export function GameView({ r, status: st, onShown }: { r: RoomApi; status: GameS
   if (!game.clientUrl) return <p className="card">Este juego no tiene pantalla para mostrar.</p>;
   const active = st?.phase === "playing" ? st.activePlayers : [];
   const me = r.match?.me ?? null;
+  const online = new Set((room?.members ?? []).filter((m) => m.online).map((m) => m.userId));
+  const canRemove = r.you?.role === "admin" && room?.canRemove === true && st?.phase === "playing";
+  const remove = (p: Player) => {
+    if (confirm(`¿Sacar a ${p.name} de la partida? El juego sigue sin esa persona, y no se puede deshacer.`)) r.send({ t: "admin.removePlayer", playerId: p.id });
+  };
 
   return (
     <div className="game">
       <div className="game-bar">
         <ul className="turns">
-          {players.map((p) => (
-            <li key={p.id} className={active.includes(p.id) ? "active" : ""}>
+          {(room?.seats ?? []).map((p) => (
+            <li key={p.id} className={active.includes(p.id) ? "active" : p.left ? "left" : ""}>
               {p.color && <span className="swatch" style={{ background: swatch(p.color) }} />}
               {p.name}
               {p.id === me && <span className="muted"> (vos)</span>}
+              {p.left && <span className="muted"> (salió)</span>}
+              {!p.left && !online.has(p.userId) && (
+                <>
+                  <span className="muted"> (desconectado)</span>
+                  {canRemove && <button className="link danger" disabled={r.status !== "open"} aria-label={`Sacar a ${p.name} de la partida`} onClick={() => remove(p)}>Sacar</button>}
+                </>
+              )}
             </li>
           ))}
         </ul>

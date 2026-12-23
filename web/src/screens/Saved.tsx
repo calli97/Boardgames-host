@@ -124,7 +124,9 @@ export function SavedSeats({ r, saved }: { r: RoomApi; saved: SavedMatch }) {
             <li key={p.seat} className={"place" + (s ? " taken" : "")}>
               <span className="seat-n">{p.seat + 1}</span>
               <span className="was"><Dot p={p} /><span className="muted small">Jugaba</span> {p.name}</span>
-              {admin ? (
+              {p.left ? (
+                <span className="now muted">salió de la partida</span>
+              ) : admin ? (
                 <select className="now" aria-label={`Quién juega en el lugar de ${p.name}`} value={s?.userId ?? ""}
                   onChange={(e) => r.send({ t: "admin.assignSeat", seat: p.seat, ...(e.target.value ? { userId: e.target.value } : {}) })}>
                   <option value="">Libre</option>

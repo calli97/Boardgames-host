@@ -161,6 +161,9 @@ table.list .actions button { white-space: nowrap; }
 .turns { list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0; margin: 0; }
 .turns li { padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid var(--line); font-size: 0.9rem; }
 .turns li.active { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.turns li.left { opacity: 0.6; }
+.turns li .link { margin-left: 0.4rem; }
+.turns li.active .link { color: inherit; }
 .turns li.active .muted { color: inherit; opacity: 0.85; }
 .game-frame { width: 100%; height: min(75vh, 44rem); border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
 .results ol { list-style: none; padding: 0; }

@@ -57,6 +57,12 @@ func (r *Room) setSaved(l *LoadedMatch) {
 	r.pkg, r.options, r.saved = l.Package, l.Options, l
 	r.match, r.players = nil, nil
 	r.seats, r.fixed = map[int]Seat{}, map[int]bool{}
+	// Los que el admin sacó siguen con su nombre, sin nadie en su lugar.
+	for _, p := range l.Players {
+		if p.Left {
+			r.seats[p.Seat] = Seat{Player: p}
+		}
+	}
 	r.phase = PhaseConfiguring
 	// Primero por usuario y después por nombre: si alguien se cambió el nombre,
 	// otro que ahora se llame así no le saca el lugar.
@@ -149,6 +155,10 @@ func (r *Room) assignSeat(c *Client, seat *int, userID string) {
 		r.sendErr(c, "bad_seat", "ese lugar no existe en la partida guardada")
 		return
 	}
+	if p.Left {
+		r.sendErr(c, "bad_seat", p.Name+" salió de la partida: ese lugar no se vuelve a ocupar")
+		return
+	}
 	if userID != "" && r.members[userID] == nil {
 		r.sendErr(c, "bad_member", "esa persona ya no está en la sala")
 		return
@@ -176,16 +186,22 @@ func (r *Room) assignSeat(c *Client, seat *int, userID string) {
 }
 
 // resume sigue la partida guardada. Regla fija para todos los juegos: tienen
-// que estar todos los lugares ocupados, y todos conectados.
+// que estar todos los lugares ocupados, y todos conectados (menos los que el
+// admin sacó).
 func (r *Room) resume(ctx context.Context, c *Client) {
-	n := len(r.saved.Players)
+	n, left := len(r.saved.Players), 0
+	for _, p := range r.saved.Players {
+		if p.Left {
+			left++
+		}
+	}
 	if len(r.seats) != n {
-		r.sendErr(c, "bad_players", fmt.Sprintf("esta partida se sigue con %d jugadores y hay %d", n, len(r.seats)))
+		r.sendErr(c, "bad_players", fmt.Sprintf("esta partida se sigue con %d jugadores y hay %d", n-left, len(r.seats)-left))
 		return
 	}
 	var away []string
 	for _, s := range r.sortedSeats() {
-		if m := r.members[s.UserID]; m == nil || !m.Online {
+		if m := r.members[s.UserID]; !s.Left && (m == nil || !m.Online) {
 			away = append(away, s.Name)
 		}
 	}
@@ -198,7 +214,9 @@ func (r *Room) resume(ctx context.Context, c *Client) {
 	for _, p := range r.saved.Players {
 		s := r.seats[p.Seat]
 		players = append(players, s.Player)
-		byUser[s.UserID], userIDs[p.ID] = p.ID, s.UserID
+		if !s.Left {
+			byUser[s.UserID], userIDs[p.ID] = p.ID, s.UserID
+		}
 	}
 	match, err := r.cfg.Engine.Resume(ctx, r.saved.ID, players, userIDs)
 	if err != nil {
