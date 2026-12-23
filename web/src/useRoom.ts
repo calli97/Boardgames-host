@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getMe } from "./api";
+import { ChatLog, type ChatLine } from "./chatlog";
 import type { ClientMessage, GameStatus, Json, Member, MoveError, PlayerID, RoomState, ServerMessage } from "./protocol";
 import { RoomSocket, wsURL, type SocketStatus } from "./socket";
-
-export interface ChatLine {
-  /** Crece con cada mensaje, también después de reconectar. */
-  id: number;
-  from: string;
-  text: string;
-  at: string;
-}
 
 export interface MatchState {
   me: PlayerID | null;
@@ -27,8 +20,6 @@ export interface Notice {
 
 export type MoveResultListener = (moveId: string, ok: boolean, error?: MoveError) => void;
 
-const MAX_CHAT = 200;
-
 /** Estado de la sala por /ws, con reconexión. */
 export function useRoom(onLoggedOut: () => void) {
   const [status, setStatus] = useState<SocketStatus>("connecting");
@@ -41,7 +32,7 @@ export function useRoom(onLoggedOut: () => void) {
   const sock = useRef<RoomSocket | null>(null);
   const moveListeners = useRef(new Set<MoveResultListener>());
   const noticeId = useRef(0);
-  const chatId = useRef(0);
+  const chatLog = useRef(new ChatLog());
   const loggedOut = useRef(onLoggedOut);
   loggedOut.current = onLoggedOut;
 
@@ -65,17 +56,18 @@ export function useRoom(onLoggedOut: () => void) {
         switch (m.t) {
           case "welcome":
             setYou(m.you);
-            setChat([]); // el host no guarda historial: se arranca de cero
+            chatLog.current.welcome();
+            setChat([]); // el host manda enseguida los últimos mensajes
             break;
           case "room":
+            chatLog.current.ready();
             setRoom(m.room);
             if (m.room.phase !== "playing" && m.room.phase !== "results") setMatch(null);
             break;
-          case "chat": {
-            const id = ++chatId.current;
-            setChat((c) => [...c.slice(-(MAX_CHAT - 1)), { id, from: m.from, text: m.text, at: m.at }]);
+          case "chat":
+            chatLog.current.add(m);
+            setChat(chatLog.current.lines);
             break;
-          }
           case "match.state":
             setMatch((cur) => (cur && cur.seq > m.seq ? cur : { me: m.me, view: m.view, status: m.status, seq: m.seq }));
             break;

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, ApiError, getMe, returnAs, type User } from "./api";
-import { loadChatMin, saveChatMin, unreadCount } from "./chatpref";
+import { unreadCount } from "./chatlog";
+import { loadChatMin, saveChatMin } from "./chatpref";
 import { CopyButton, ErrorText, Modal, QR } from "./components";
 import { forgetGuest, loadGuest, pauseGuest, saveGuest } from "./guest";
 import { joinToken, navigate, returnCode, usePath } from "./router";

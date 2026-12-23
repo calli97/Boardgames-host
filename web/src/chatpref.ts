@@ -19,6 +19,3 @@ export function saveChatMin(min: boolean, s?: Store) {
     /* sin almacenamiento: vale hasta recargar */
   }
 }
-
-/** Mensajes que llegaron después del último visto. */
-export const unreadCount = (chat: { id: number }[], seen: number) => chat.filter((m) => m.id > seen).length;

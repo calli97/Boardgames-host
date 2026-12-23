@@ -282,7 +282,8 @@ Los mensajes son JSON con un campo `t` y están definidos en
 - Miembros con estado online; un usuario puede tener varias pestañas. Si se
   corta y vuelve, recupera su asiento y recibe el estado de la partida.
 - Chat: hasta 500 caracteres, 5 mensajes de ráfaga y uno por segundo después;
-  los que llegan reciben los últimos 50.
+  los que llegan reciben los últimos 50. No deja pasar texto curseado (letras
+  con acentos apilados o tachadas) ni carteles de líneas y bloques.
 - Asientos (`seat.take` con color opcional, `seat.leave`) mientras se
   configura; colores y opciones se validan contra el manifest del juego.
 - Partidas guardadas: `admin.loadMatch` prepara una (la sala queda en

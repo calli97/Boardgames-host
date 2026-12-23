@@ -374,6 +374,10 @@ func (r *Room) chat(c *Client, text string) {
 		return
 	}
 	m.chat.tokens--
+	if messyText(text) {
+		r.sendErr(c, "bad_message", "ese mensaje no se puede mandar: tiene letras curseadas o un dibujo de bloques")
+		return
+	}
 	msg := chatMsg{T: "chat", From: m.Name, Text: text, At: now.UTC().Format(time.RFC3339)}
 	r.history = append(r.history, msg)
 	if len(r.history) > ChatHistory {

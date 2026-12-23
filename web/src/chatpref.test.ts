@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { loadChatMin, saveChatMin, unreadCount } from "./chatpref";
+import { loadChatMin, saveChatMin } from "./chatpref";
 
 test("recuerda si el chat está minimizado", () => {
   const m = new Map<string, string>();
@@ -16,12 +16,4 @@ test("sin almacenamiento el chat queda abierto", () => {
   const s = { getItem: fail, setItem: fail };
   expect(() => saveChatMin(true, s)).not.toThrow();
   expect(loadChatMin(s)).toBe(false);
-});
-
-test("mensajes sin leer", () => {
-  // El chat guarda solo los últimos: se cuenta por id, no por posición.
-  const chat = [{ id: 7 }, { id: 8 }, { id: 9 }];
-  expect(unreadCount(chat, 9)).toBe(0);
-  expect(unreadCount(chat, 7)).toBe(2);
-  expect(unreadCount([], 9)).toBe(0);
 });
